@@ -32,11 +32,15 @@ src/poker_ev/
   evaluator.py         # avaluació de 5-7 cartes (treys)
   equity.py            # exacte + Monte Carlo, outs
   decisions.py         # pot odds, EV, MDF, fold equity, SPR
+  raise_analysis.py    # EV de pujar contra el rang de call real
+  preflop.py           # rangs preflop per posició (6-max)
+  scenarios.py         # desar/carregar escenaris en JSON
   ranges.py            # notació de rangs i graella 13x13
   advisor.py           # recomanació explicada
   cli.py               # interfície de terminal
 tests/                 # pytest
 scripts/               # ajuda d'entorn i smoke test
+scenarios/             # escenaris desats (no es pugen)
 iniciar_app.bat        # doble clic per obrir l'app
 requirements.txt       # dependències
 runtime.txt            # versió de Python per al núvol

@@ -22,12 +22,19 @@ import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from poker_ev.advisor import Decision, analyze  # noqa: E402
-from poker_ev.cards import parse_cards  # noqa: E402
+from poker_ev.cards import format_card, parse_cards  # noqa: E402
 from poker_ev.equity import (  # noqa: E402
     equity_fixed,
     equity_hand_vs_range,
     equity_range_vs_range,
     probability_of_hitting,
+)
+from poker_ev.preflop import (  # noqa: E402
+    POSITION_NAMES,
+    POSITIONS,
+    openers_for,
+    preflop_chart,
+    situations_for,
 )
 from poker_ev.ranges import (  # noqa: E402
     RANKS_DESC,
@@ -35,6 +42,12 @@ from poker_ev.ranges import (  # noqa: E402
     count_combos,
     parse_range,
     range_grid,
+)
+from poker_ev.scenarios import (  # noqa: E402
+    Scenario,
+    delete_scenario,
+    list_scenarios,
+    save_scenario,
 )
 
 st.set_page_config(
@@ -57,6 +70,13 @@ PRESETS: dict[str, str | None] = {
     "Ampli (loose)": "22+,A2s+,K9s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,A9o+,KTo+,QTo+,JTo",
     "Personalitzat": None,
 }
+
+SITUATION_LABELS = {
+    "open": "Open (RFI)",
+    "call": "Call vs open",
+    "three_bet": "3-bet vs open",
+}
+STREET_BY_BOARD = {0: "Preflop", 3: "Flop", 4: "Turn", 5: "River"}
 
 ACCENT = {
     "FOLD": "#ef4444",
@@ -175,9 +195,13 @@ def choose_range(key: str, default_preset: str = "Top ~15%") -> tuple[str, str]:
     if value is None:
         text = st.text_input(
             "Escriu el rang",
-            value="QQ+,AKs,AQs+",
             key=f"{key}_custom",
             help="Exemples: 'QQ+,AKs', '22+', 'A2s+', 'TT-77', 'QsQd'.",
+            **(
+                {}
+                if f"{key}_custom" in st.session_state
+                else {"value": "QQ+,AKs,AQs+"}
+            ),
         )
     else:
         text = value
@@ -234,6 +258,188 @@ def precision_selector(key: str) -> int | None:
     if choice.startswith("Automàtica"):
         return None
     return int(choice.split(" ")[0].replace(".", ""))
+
+
+def number_input_default(
+    label: str, key: str, value: float, **kwargs: object
+):
+    """``st.number_input`` that does not fight an already loaded scenario."""
+    if key in st.session_state:
+        return st.number_input(label, key=key, **kwargs)  # type: ignore[arg-type]
+    return st.number_input(  # type: ignore[arg-type]
+        label, key=key, value=value, **kwargs
+    )
+
+
+def radio_default(label: str, options: list[str], default: str, key: str):
+    """``st.radio`` that respects a value loaded from a scenario."""
+    if key in st.session_state:
+        return st.radio(label, options, horizontal=True, key=key)
+    return st.radio(
+        label, options, index=options.index(default), horizontal=True, key=key
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Scenarios
+# --------------------------------------------------------------------------- #
+
+
+def apply_scenario_to_state(scenario: Scenario) -> None:
+    """Copy a saved scenario into the decision-tab widgets."""
+    hero = [format_card(card) for card in parse_cards(scenario.hero)]
+    board = (
+        [format_card(card) for card in parse_cards(scenario.board)]
+        if scenario.board
+        else []
+    )
+    state = st.session_state
+
+    for index, card in enumerate(hero):
+        state[f"dec_h{index + 1}_rank"] = card[0]
+        state[f"dec_h{index + 1}_suit"] = SUIT_SYMBOL[card[1]]
+    state["dec_street"] = STREET_BY_BOARD[len(board)]
+    for index, card in enumerate(board):
+        state[f"dec_b{index}_rank"] = card[0]
+        state[f"dec_b{index}_suit"] = SUIT_SYMBOL[card[1]]
+
+    if scenario.villain_range.strip():
+        preset = next(
+            (
+                name
+                for name, value in PRESETS.items()
+                if value == scenario.villain_range
+            ),
+            None,
+        )
+        if preset is None:
+            state["dec_preset"] = "Personalitzat"
+            state["dec_custom"] = scenario.villain_range
+        else:
+            state["dec_preset"] = preset
+    else:
+        state["dec_preset"] = "Aleatori (qualsevol mà)"
+
+    state["dec_pot"] = float(scenario.pot)
+    state["dec_call"] = float(scenario.to_call)
+    state["dec_stack"] = 0.0 if scenario.stack is None else float(scenario.stack)
+    iterations = scenario.iterations
+    if iterations in (10_000, 20_000, 50_000):
+        state["dec_precision"] = f"{iterations:,}".replace(",", ".") + " mostres"
+    else:
+        state["dec_precision"] = "Automàtica (exacte si és possible)"
+    state["dec_seed"] = int(scenario.seed)
+
+
+def _load_selected_scenario() -> None:
+    selected = st.session_state.get("dec_scenario_select")
+    scenarios = {scenario.name: scenario for scenario in list_scenarios()}
+    scenario = scenarios.get(selected)
+    if scenario is None:
+        st.session_state["dec_scenario_message"] = (
+            "error",
+            "Aquest escenari ja no existeix.",
+        )
+        return
+    try:
+        apply_scenario_to_state(scenario)
+    except (ValueError, KeyError) as error:
+        st.session_state["dec_scenario_message"] = (
+            "error",
+            f"No s'ha pogut carregar: {error}",
+        )
+    else:
+        st.session_state["dec_scenario_message"] = (
+            "success",
+            f"Escenari carregat: {scenario.name}",
+        )
+
+
+def _delete_selected_scenario() -> None:
+    selected = st.session_state.get("dec_scenario_select")
+    if selected and delete_scenario(selected):
+        st.session_state["dec_scenario_message"] = (
+            "success",
+            f"Escenari esborrat: {selected}",
+        )
+    else:
+        st.session_state["dec_scenario_message"] = (
+            "error",
+            "No s'ha pogut esborrar l'escenari.",
+        )
+
+
+def scenario_panel(
+    hero_text: str,
+    board_text: str,
+    range_text: str,
+    pot: float,
+    to_call: float,
+    stack: float | None,
+    iterations: int | None,
+    seed: int,
+) -> None:
+    """Expander to save the current spot and load/delete saved ones."""
+    with st.expander("💾 Escenaris desats"):
+        message = st.session_state.pop("dec_scenario_message", None)
+        if message:
+            kind, text = message
+            (st.success if kind == "success" else st.error)(text)
+
+        scenarios = list_scenarios()
+        if scenarios:
+            st.selectbox(
+                "Escenari",
+                [scenario.name for scenario in scenarios],
+                key="dec_scenario_select",
+            )
+            load_col, delete_col = st.columns(2)
+            load_col.button(
+                "Carregar",
+                key="dec_scenario_load",
+                on_click=_load_selected_scenario,
+                type="primary",
+            )
+            delete_col.button(
+                "Esborrar",
+                key="dec_scenario_delete",
+                on_click=_delete_selected_scenario,
+            )
+        else:
+            st.caption("Encara no hi ha cap escenari desat.")
+
+        st.divider()
+        name = st.text_input(
+            "Nom de l'escenari",
+            key="dec_scenario_name",
+            placeholder="Ex: AA al flop sec",
+        )
+        if st.button(
+            "Desar la situació actual",
+            key="dec_scenario_save",
+            disabled=not name.strip(),
+        ):
+            try:
+                scenario = Scenario(
+                    name=name,
+                    hero=hero_text,
+                    board=board_text,
+                    villain_range=range_text,
+                    pot=pot,
+                    to_call=to_call,
+                    stack=stack,
+                    iterations=iterations,
+                    seed=int(seed),
+                )
+                path = save_scenario(scenario)
+            except (ValueError, OSError) as error:
+                st.error(f"No s'ha pogut desar: {error}")
+            else:
+                st.session_state["dec_scenario_message"] = (
+                    "success",
+                    f"Escenari desat a `{path.name}`.",
+                )
+                st.rerun()
 
 
 # --------------------------------------------------------------------------- #
@@ -435,12 +641,8 @@ def page_decision() -> None:
         st.markdown(cards_html(hero_text), unsafe_allow_html=True)
 
         st.markdown("**Board**")
-        street = st.radio(
-            "Carrer",
-            ["Preflop", "Flop", "Turn", "River"],
-            index=1,
-            horizontal=True,
-            key="dec_street",
+        street = radio_default(
+            "Carrer", ["Preflop", "Flop", "Turn", "River"], "Flop", "dec_street"
         )
         board_text = board_inputs(street, "dec")
         if board_text:
@@ -453,35 +655,35 @@ def page_decision() -> None:
 
     with right:
         st.markdown("**Situació**")
-        pot = st.number_input(
+        pot = number_input_default(
             "Pot actual (inclou l'aposta del rival)",
+            "dec_pot",
+            100.0,
             min_value=0.0,
-            value=100.0,
             step=10.0,
-            key="dec_pot",
         )
-        to_call = st.number_input(
+        to_call = number_input_default(
             "Fitxes per igualar (0 si pots passar)",
+            "dec_call",
+            50.0,
             min_value=0.0,
-            value=50.0,
             step=10.0,
-            key="dec_call",
         )
-        stack_value = st.number_input(
+        stack_value = number_input_default(
             "Stack restant (0 per ometre)",
+            "dec_stack",
+            300.0,
             min_value=0.0,
-            value=300.0,
             step=10.0,
-            key="dec_stack",
         )
         stack = stack_value if stack_value > 0 else None
         iterations = precision_selector("dec")
-        seed = st.number_input(
+        seed = number_input_default(
             "Llavor (canvia-la per veure la variació del Monte Carlo)",
+            "dec_seed",
+            7,
             min_value=0,
-            value=7,
             step=1,
-            key="dec_seed",
             disabled=iterations is None,
         )
 
@@ -558,6 +760,22 @@ def page_decision() -> None:
         metrics[1].metric(
             "SPR", f"{decision.spr:.1f}" if decision.spr is not None else "—"
         )
+        if decision.equity_when_called is not None:
+            call_metrics = st.columns(2)
+            call_metrics[0].metric(
+                "Equity vs rang de call", f"{decision.equity_when_called:.1%}"
+            )
+            call_metrics[1].metric(
+                "Fold equity",
+                f"{decision.fold_equity:.1%}"
+                if decision.fold_equity is not None
+                else "—",
+            )
+            if decision.ev_raise_optimistic is not None:
+                st.caption(
+                    "Comparació: l'EV de pujar optimista (contra el rang "
+                    f"complet) seria {decision.ev_raise_optimistic:+.1f} fitxes."
+                )
 
     st.markdown("**Per què?**")
     for reason in decision.reasons:
@@ -569,6 +787,17 @@ def page_decision() -> None:
         f"rang rival: {range_label} ({combos} combos) · "
         f"victòries {equity.win:.1%}, empats {equity.tie:.1%}, "
         f"derrotes {equity.lose:.1%}"
+    )
+
+    scenario_panel(
+        hero_text,
+        board_text,
+        range_text,
+        pot,
+        to_call,
+        stack,
+        iterations,
+        int(seed),
     )
 
 
@@ -720,6 +949,94 @@ def page_ranges() -> None:
     )
 
 
+def page_preflop() -> None:
+    st.subheader("Rangs preflop per posició")
+    st.caption(
+        "Taules bàsiques de 6-max, 100 bb i una sola pujada. Són una guia "
+        "simplificada d'estudi, no freqüències GTO."
+    )
+
+    position = st.selectbox(
+        "La teva posició",
+        POSITIONS,
+        index=POSITIONS.index("BTN"),
+        format_func=lambda value: POSITION_NAMES[value],
+        key="pf_position",
+    )
+    situations = situations_for(position)
+    situation = st.radio(
+        "Situació",
+        situations,
+        index=0,
+        format_func=lambda value: SITUATION_LABELS[value],
+        horizontal=True,
+        key=f"pf_situation_{position}",
+    )
+
+    opener = None
+    if situation != "open":
+        openers = openers_for(position)
+        opener = st.selectbox(
+            "Qui ha obert?",
+            openers,
+            index=len(openers) - 1,
+            format_func=lambda value: POSITION_NAMES[value],
+            key=f"pf_opener_{position}_{situation}",
+        )
+
+    try:
+        chart = preflop_chart(position, situation, opener)
+    except ValueError as error:
+        st.error(f"Rang no vàlid: {error}")
+        return
+
+    if not chart.range_text:
+        st.info(
+            "El BB no obre: si tothom passa, fa check i veu el flop gratis."
+        )
+        return
+
+    metrics = st.columns(3)
+    metrics[0].metric("Combos", f"{chart.combos}")
+    metrics[1].metric("Classes de mà", f"{chart.classes}")
+    metrics[2].metric("Del total", f"{chart.percent:.1%}")
+
+    grid_col, text_col = st.columns([1.25, 1])
+    with grid_col:
+        st.plotly_chart(
+            range_heatmap(range_grid(chart.range_text)),
+            width="stretch",
+            config={"displayModeBar": False},
+        )
+    with text_col:
+        st.markdown(f"**{chart.label}**")
+        st.code(chart.range_text, language=None)
+        st.caption(
+            "Pots copiar aquest text al camp de rang del rival o al de la "
+            "pestanya de rangs."
+        )
+        if situation != "open":
+            st.caption(
+                "Els opens d'UTG i MP comparteixen el mateix rang en aquesta "
+                "guia (grup EP)."
+            )
+
+    with st.expander("Compara tots els opens"):
+        rows = []
+        for candidate in POSITIONS:
+            text = preflop_chart(candidate, "open").range_text
+            combos = count_combos(text) if text.strip() else 0
+            rows.append(
+                {
+                    "Posició": candidate,
+                    "Combos": combos,
+                    "% de mans": round(100 * combos / 1326, 1),
+                    "Rang": text or "(no obre)",
+                }
+            )
+        st.dataframe(rows, hide_index=True, width="stretch")
+
+
 def page_outs() -> None:
     st.subheader("Compta els outs")
     st.caption(
@@ -802,14 +1119,16 @@ def main() -> None:
         )
         st.divider()
         st.caption(
-            "Versió 0.2.0 · dades 100% locals, no s'envia res a cap servidor."
+            "Versió 0.3.0 · dades 100% locals, no s'envia res a cap servidor."
         )
 
-    tab_decision, tab_equity, tab_ranges, tab_outs = st.tabs(
-        ["🎯 Decisió", "🧮 Equity", "🗺️ Rangs", "🃏 Outs"]
+    tab_decision, tab_preflop, tab_equity, tab_ranges, tab_outs = st.tabs(
+        ["🎯 Decisió", "📋 Preflop", "🧮 Equity", "🗺️ Rangs", "🃏 Outs"]
     )
     with tab_decision:
         page_decision()
+    with tab_preflop:
+        page_preflop()
     with tab_equity:
         page_equity()
     with tab_ranges:

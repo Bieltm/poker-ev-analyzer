@@ -118,8 +118,9 @@ def ev_raise(
     villain calls, the final pot is ``pot + raise_to + (raise_to - to_call)``
     and the hero's equity is ``equity_when_called``.
 
-    This is an optimistic estimate: it does not shrink the hero's equity
-    against the villain's (stronger) calling range.
+    This is only the arithmetic: it is the caller's job to pass a realistic
+    ``equity_when_called`` (measured against the villain's calling range) and
+    ``fold_equity``. See :func:`poker_ev.raise_analysis.analyze_raise`.
     """
     _require_equity("equity_when_called", equity_when_called)
     _require_pot(pot)

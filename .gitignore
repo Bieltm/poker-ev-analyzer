@@ -16,3 +16,6 @@ wheels/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal study scenarios (use --save / the app to create them)
+scenarios/*.json

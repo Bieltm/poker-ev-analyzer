@@ -84,6 +84,20 @@ def test_reasons_are_always_present() -> None:
     assert all(isinstance(reason, str) and reason for reason in decision.reasons)
 
 
+def test_raise_reports_the_calling_range_equity() -> None:
+    decision = _analyze(
+        "AhQd", "77,22,JJ,TT", "Qs7d2c9h", pot=100, to_call=50, stack=400
+    )
+    assert decision.equity_when_called is not None
+    assert decision.equity_when_called <= decision.equity
+    assert decision.fold_equity is not None
+    assert decision.calling_combos is not None
+    assert decision.folding_combos is not None
+    assert decision.calling_combos + decision.folding_combos == 18
+    assert decision.ev_raise_optimistic is not None
+    assert any("call del rival" in reason for reason in decision.reasons)
+
+
 def test_invalid_inputs_raise() -> None:
     with pytest.raises(ValueError):
         _analyze("2c3d", "KsKd", "Ah7c2d9s3h", pot=0, to_call=50)

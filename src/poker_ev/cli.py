@@ -5,11 +5,20 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from .advisor import Decision, analyze
 from .cards import format_cards, parse_cards
 from .equity import DEFAULT_ITERATIONS
+from .preflop import POSITIONS, SITUATIONS, preflop_chart
 from .ranges import count_combos, parse_range
+from .scenarios import (
+    Scenario,
+    delete_scenario,
+    list_scenarios,
+    load_scenario,
+    save_scenario,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -18,15 +27,27 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Analitza una decisió de Texas Hold'em (eines d'estudi).",
     )
     parser.add_argument("--hero", help="cartes del hero, ex: AhKh")
-    parser.add_argument("--board", default="", help="board, ex: Qh7h2c (buit = preflop)")
+    parser.add_argument(
+        "--board", default="", help="board, ex: Qh7h2c (buit = preflop)"
+    )
     parser.add_argument(
         "--range",
         dest="villain_range",
         help="rang del rival, ex: 'QQ+,AKs' (buit = mà aleatòria)",
     )
-    parser.add_argument("--pot", type=float, help="pot actual, inclosa l'aposta rival")
-    parser.add_argument("--call", dest="to_call", type=float, default=0.0, help="fitxes per igualar")
-    parser.add_argument("--stack", type=float, default=None, help="stack restant del hero")
+    parser.add_argument(
+        "--pot", type=float, help="pot actual, inclosa l'aposta rival"
+    )
+    parser.add_argument(
+        "--call",
+        dest="to_call",
+        type=float,
+        default=0.0,
+        help="fitxes per igualar",
+    )
+    parser.add_argument(
+        "--stack", type=float, default=None, help="stack restant del hero"
+    )
     parser.add_argument(
         "--raise-to",
         type=float,
@@ -40,7 +61,56 @@ def _build_parser() -> argparse.ArgumentParser:
         help="mostres de Monte Carlo (per defecte: exacte si és possible, si no "
         f"{DEFAULT_ITERATIONS})",
     )
-    parser.add_argument("--seed", type=int, default=7, help="llavor per reproduir resultats")
+    parser.add_argument(
+        "--seed", type=int, default=7, help="llavor per reproduir resultats"
+    )
+    parser.add_argument(
+        "--preflop",
+        choices=POSITIONS,
+        metavar="POS",
+        help="mostra un rang preflop (UTG, MP, CO, BTN, SB, BB) i surt",
+    )
+    parser.add_argument(
+        "--situation",
+        choices=SITUATIONS,
+        default="open",
+        help="situació del rang preflop (per defecte: open)",
+    )
+    parser.add_argument(
+        "--opener",
+        choices=POSITIONS,
+        default=None,
+        help="posició que ha obert (per a call i three_bet)",
+    )
+    parser.add_argument(
+        "--save",
+        metavar="NOM",
+        default=None,
+        help="desa la decisió com a escenari amb aquest nom",
+    )
+    parser.add_argument(
+        "--load",
+        metavar="NOM",
+        default=None,
+        help="carrega un escenari desat i analitza'l",
+    )
+    parser.add_argument(
+        "--list-scenarios",
+        action="store_true",
+        help="llista els escenaris desats i surt",
+    )
+    parser.add_argument(
+        "--delete-scenario",
+        metavar="NOM",
+        default=None,
+        help="esborra un escenari desat i surt",
+    )
+    parser.add_argument(
+        "--scenarios-dir",
+        type=Path,
+        default=None,
+        help="carpeta dels escenaris (per defecte: ./scenarios)",
+    )
     return parser
 
 
@@ -73,6 +143,8 @@ def _interactive() -> argparse.Namespace:
         raise_to=None,
         iterations=int(iterations_text) if iterations_text else None,
         seed=7,
+        save=None,
+        scenarios_dir=None,
     )
 
 
@@ -87,9 +159,15 @@ def _print_decision(decision: Decision, combos: int, board_text: str) -> None:
     )
     print(f"Equity requerida: {decision.required_equity:.1%}")
     print(f"EV d'igualar:     {decision.ev_call:+.2f} fitxes")
+    if decision.equity_when_called is not None:
+        print(f"Equity vs call:   {decision.equity_when_called:.1%}")
+    if decision.fold_equity is not None:
+        print(f"Fold equity:      {decision.fold_equity:.1%}")
     if decision.ev_raise is not None:
         label = "EV d'apostar" if decision.to_call <= 0 else "EV de pujar"
         print(f"{label + ':':17} {decision.ev_raise:+.2f} fitxes")
+        if decision.ev_raise_optimistic is not None:
+            print(f"{'  (optimista):':17} {decision.ev_raise_optimistic:+.2f} fitxes")
     if decision.mdf:
         print(f"MDF:              {decision.mdf:.1%}")
     if decision.spr is not None:
@@ -141,14 +219,114 @@ def run(args: argparse.Namespace) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
-    combos = count_combos(args.villain_range, hero + board) if args.villain_range else len(villain)
+    if args.villain_range:
+        combos = count_combos(args.villain_range, hero + board)
+    else:
+        combos = len(villain)
     _print_decision(decision, combos, format_cards(board))
+
+    if args.save:
+        try:
+            scenario = Scenario(
+                name=args.save,
+                hero=format_cards(hero),
+                board=format_cards(board),
+                villain_range=args.villain_range or "",
+                pot=args.pot,
+                to_call=args.to_call,
+                stack=args.stack,
+                raise_to=args.raise_to,
+                iterations=args.iterations,
+                seed=args.seed,
+            )
+            path = save_scenario(scenario, args.scenarios_dir)
+        except (ValueError, OSError) as error:
+            print(f"\nNo s'ha pogut desar l'escenari: {error}", file=sys.stderr)
+            return 2
+        print(f"\nEscenari desat a {path}")
+
     return 0
+
+
+def _print_preflop_chart(args: argparse.Namespace) -> int:
+    try:
+        chart = preflop_chart(args.preflop, args.situation, args.opener)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+
+    print(f"\n=== Rang preflop: {chart.label} ===")
+    if not chart.range_text:
+        print("Aquesta posició no obre: si tothom passa, fa check.")
+        return 0
+    print(
+        f"{chart.combos} combos ({chart.percent:.1%} de les mans), "
+        f"{chart.classes} classes de mà\n"
+    )
+    print(chart.range_text)
+    return 0
+
+
+def _print_scenarios(args: argparse.Namespace) -> int:
+    scenarios = list_scenarios(args.scenarios_dir)
+    if not scenarios:
+        print("No hi ha escenaris desats.")
+        return 0
+    folder = args.scenarios_dir or "la carpeta per defecte"
+    print(f"{len(scenarios)} escenari(s) a {folder}:")
+    for scenario in scenarios:
+        board = scenario.board or "(preflop)"
+        villain_range = scenario.villain_range or "aleatori"
+        print(
+            f"- {scenario.name}: {scenario.hero} | {board} | "
+            f"pot {scenario.pot:g} | call {scenario.to_call:g} | "
+            f"rang {villain_range}"
+        )
+    return 0
+
+
+def _apply_scenario(args: argparse.Namespace, scenario: Scenario) -> None:
+    args.hero = scenario.hero
+    args.board = scenario.board
+    args.villain_range = scenario.villain_range
+    args.pot = scenario.pot
+    args.to_call = scenario.to_call
+    args.stack = scenario.stack
+    args.raise_to = scenario.raise_to
+    args.iterations = scenario.iterations
+    args.seed = scenario.seed
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+
+    if args.list_scenarios:
+        return _print_scenarios(args)
+
+    if args.delete_scenario:
+        try:
+            removed = delete_scenario(args.delete_scenario, args.scenarios_dir)
+        except OSError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        if removed:
+            print(f"Escenari esborrat: {args.delete_scenario}")
+            return 0
+        print(f"No existeix cap escenari anomenat {args.delete_scenario!r}.")
+        return 1
+
+    if args.preflop:
+        return _print_preflop_chart(args)
+
+    if args.load:
+        try:
+            scenario = load_scenario(args.load, args.scenarios_dir)
+        except (ValueError, OSError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        _apply_scenario(args, scenario)
+        print(f"Escenari carregat: {scenario.name}")
 
     if not args.hero:
         if not sys.stdin.isatty():

@@ -36,7 +36,20 @@ def main() -> int:
         print("The app did not render any equity metric.", file=sys.stderr)
         return 1
 
-    print(f"OK: {len(test.tabs)} tabs, {len(test.metric)} metrics rendered.")
+    selectboxes = {box.key for box in test.selectbox}
+    if "pf_position" not in selectboxes:
+        print("The preflop tab did not render.", file=sys.stderr)
+        return 1
+
+    buttons = {button.key for button in test.button}
+    if "dec_scenario_save" not in buttons:
+        print("The scenario panel did not render.", file=sys.stderr)
+        return 1
+
+    print(
+        f"OK: {len(test.tabs)} tabs, {len(test.metric)} metrics, "
+        f"{len(selectboxes)} selectboxes, {len(buttons)} buttons rendered."
+    )
     return 0
 
 

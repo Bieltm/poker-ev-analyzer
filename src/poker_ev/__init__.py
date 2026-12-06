@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .advisor import Decision, analyze
 from .cards import (
@@ -42,22 +42,47 @@ from .ranges import (
     range_classes,
     range_grid,
 )
+from .raise_analysis import RaiseAnalysis, analyze_raise
+from .preflop import (
+    POSITIONS,
+    SITUATIONS,
+    PreflopChart,
+    open_range,
+    openers_for,
+    preflop_chart,
+    situations_for,
+    vs_open_range,
+)
+from .scenarios import (
+    Scenario,
+    delete_scenario,
+    list_scenarios,
+    load_scenario,
+    save_scenario,
+)
 
 __all__ = [
     "FULL_DECK",
+    "POSITIONS",
     "RANKS",
+    "SITUATIONS",
     "SUITS",
     "Decision",
     "EquityResult",
     "Evaluator",
+    "PreflopChart",
+    "RaiseAnalysis",
+    "Scenario",
     "alpha",
     "all_classes",
     "all_combos",
     "analyze",
+    "analyze_raise",
     "break_even_bluff_equity",
     "category",
     "combos_for_class",
     "count_combos",
+    "delete_scenario",
     "equity_fixed",
     "equity_hand_vs_range",
     "equity_range_vs_range",
@@ -68,15 +93,23 @@ __all__ = [
     "ev_raise",
     "format_card",
     "format_cards",
+    "list_scenarios",
+    "load_scenario",
     "mdf",
+    "open_range",
+    "openers_for",
     "parse_card",
     "parse_cards",
     "parse_range",
+    "preflop_chart",
     "probability_of_hitting",
     "range_classes",
     "range_grid",
     "required_equity",
+    "save_scenario",
+    "situations_for",
     "spr",
+    "vs_open_range",
 ]
 
 

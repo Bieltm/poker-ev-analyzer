@@ -6,10 +6,11 @@ that justify the decision, so it can be used as a study tool.
 
 Limitations
 -----------
-* The recommendation ignores reads, stack dynamics beyond the SPR and the
-  villain's actual betting frequencies.
-* The raise EV assumes the villain calls with the same range used for the
-  equity calculation, so it is an upper bound.
+* The recommendation ignores reads and the villain's actual betting
+  frequencies: continuation is modelled with the MDF and the strongest combos.
+* The hero's raise is evaluated against the villain's *calling* range (the
+  strongest ``defence_fraction`` of it), not against the full range. The
+  previous optimistic estimate is still reported for comparison.
 """
 
 from __future__ import annotations
@@ -18,11 +19,8 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 
 from .decisions import (
-    alpha,
     ev_call,
-    ev_raise,
     mdf,
-    raise_fold_equity,
     required_equity,
     spr,
 )
@@ -31,6 +29,7 @@ from .equity import (
     EquityResult,
     equity_hand_vs_range,
 )
+from .raise_analysis import MAX_STRENGTH_COMBOS, analyze_raise
 
 VALUE_BET_EQUITY = 0.62
 RAISE_MARGIN = 0.08
@@ -59,6 +58,11 @@ class Decision:
     confidence: str
     reasons: tuple[str, ...]
     equity_result: EquityResult
+    ev_raise_optimistic: float | None = None
+    equity_when_called: float | None = None
+    fold_equity: float | None = None
+    calling_combos: int | None = None
+    folding_combos: int | None = None
 
     @property
     def is_aggressive(self) -> bool:
@@ -83,12 +87,19 @@ def analyze(
     stack: float | None = None,
     raise_to: float | None = None,
     iterations: int | None = None,
+    strength_iterations: int | None = None,
+    defence_fraction: float | None = None,
+    max_raise_combos: int = MAX_STRENGTH_COMBOS,
     seed: int = 7,
 ) -> Decision:
     """Recommend an action for the hero against ``villain_range``.
 
     ``pot`` is the pot including the bet faced and ``to_call`` is how much the
     hero needs to put in to continue (zero when the hero can check).
+
+    ``defence_fraction`` is the share of the villain range that continues
+    against a raise; ``None`` uses the MDF. ``strength_iterations`` controls
+    the sampling used to order the villain range by strength.
     """
     if pot <= 0:
         raise ValueError("pot must be positive")
@@ -98,6 +109,10 @@ def analyze(
         raise ValueError("stack must be non-negative")
     if iterations is not None and iterations <= 0:
         raise ValueError("iterations must be positive")
+    if strength_iterations is not None and strength_iterations <= 0:
+        raise ValueError("strength_iterations must be positive")
+    if defence_fraction is not None and not 0.0 <= defence_fraction <= 1.0:
+        raise ValueError("defence_fraction must be between 0 and 1")
     if not villain_range:
         raise ValueError("the villain range is empty")
 
@@ -122,6 +137,11 @@ def analyze(
     bet_size: float | None = None
     raise_size: float | None = None
     ev_raise_value: float | None = None
+    ev_raise_optimistic: float | None = None
+    equity_when_called: float | None = None
+    fold_equity: float | None = None
+    calling_combos: int | None = None
+    folding_combos: int | None = None
     evc = 0.0
     required = 0.0
     margin = 0.0
@@ -130,20 +150,48 @@ def analyze(
 
     if to_call <= 0:
         bet_size = round(0.66 * pot, 2)
-        recommended, ev_bet = _recommend_when_first(pot, bet_size, equity)
-        if recommended == "BET":
-            ev_raise_value = ev_bet
-            raise_size = bet_size
-            reasons.append(
-                f"Amb {equity:.1%} de equity tens valor suficient per apostar "
-                f"{bet_size:.0f} (2/3 del pot) i fer créixer el pot."
+        recommended = "CHECK"
+        if equity >= VALUE_BET_EQUITY and bet_size > 0:
+            analysis = analyze_raise(
+                hero,
+                villain_range,
+                board_cards,
+                pot=pot,
+                to_call=0.0,
+                raise_to=bet_size,
+                defence_fraction=defence_fraction,
+                iterations=strength_iterations,
+                max_combos=max_raise_combos,
+                seed=seed,
             )
-        else:
+            ev_raise_optimistic = analysis.ev_raise_optimistic
+            equity_when_called = analysis.equity_when_called
+            fold_equity = analysis.fold_equity
+            calling_combos = analysis.calling_combos
+            folding_combos = analysis.folding_combos
+            if analysis.ev_raise > 0:
+                recommended = "BET"
+                ev_raise_value = analysis.ev_raise
+                raise_size = bet_size
+                reasons.append(
+                    f"Amb {equity:.1%} de equity tens valor suficient per "
+                    f"apostar {bet_size:.0f} (2/3 del pot). Contra el rang de "
+                    f"call del rival la teva equity és "
+                    f"{analysis.equity_when_called:.1%} i el rival s'abandona "
+                    f"el {analysis.fold_equity:.1%}."
+                )
+                reasons.append(
+                    f"EV d'apostar: {analysis.ev_raise:+.2f} fitxes "
+                    f"(l'estimació optimista seria "
+                    f"{analysis.ev_raise_optimistic:+.2f})."
+                )
+        if recommended == "CHECK":
             reasons.append(
                 f"Amb {equity:.1%} de equity no hi ha valor clar per apostar; "
                 "passar (check) manté el pot petit i controla el risc."
             )
-        confidence = "clara" if equity >= VALUE_BET_EQUITY or equity < 0.4 else "moderada"
+        confident = equity >= VALUE_BET_EQUITY or equity < 0.4
+        confidence = "clara" if confident else "moderada"
     else:
         required = required_equity(to_call, pot)
         evc = ev_call(equity, pot, to_call)
@@ -173,13 +221,38 @@ def analyze(
             if stack is not None:
                 target = min(target, stack)
             if target > to_call:
-                fold_equity = raise_fold_equity(pot, to_call, target)
-                evr = ev_raise(equity, pot, to_call, target, fold_equity)
+                analysis = analyze_raise(
+                    hero,
+                    villain_range,
+                    board_cards,
+                    pot=pot,
+                    to_call=to_call,
+                    raise_to=target,
+                    defence_fraction=defence_fraction,
+                    iterations=strength_iterations,
+                    max_combos=max_raise_combos,
+                    seed=seed,
+                )
+                evr = analysis.ev_raise
                 ev_raise_value = evr
                 raise_size = target
+                ev_raise_optimistic = analysis.ev_raise_optimistic
+                equity_when_called = analysis.equity_when_called
+                fold_equity = analysis.fold_equity
+                calling_combos = analysis.calling_combos
+                folding_combos = analysis.folding_combos
+                method = "exacte" if analysis.method == "exact" else "mostreig"
                 reasons.append(
-                    f"EV de pujar a {target:.0f} (fold equity {fold_equity:.1%}): "
-                    f"{evr:+.2f} fitxes."
+                    f"Rang de call del rival: el {analysis.defence_fraction:.0%} "
+                    f"més fort ({analysis.calling_combos} combos, càlcul {method}). "
+                    f"Contra aquest rang la teva equity baixa de {equity:.1%} a "
+                    f"{analysis.equity_when_called:.1%}."
+                )
+                reasons.append(
+                    f"EV de pujar a {target:.0f} (fold equity "
+                    f"{analysis.fold_equity:.1%}): {evr:+.2f} fitxes "
+                    f"(l'estimació optimista seria "
+                    f"{analysis.ev_raise_optimistic:+.2f})."
                 )
                 if (
                     equity >= 0.55
@@ -189,12 +262,7 @@ def analyze(
                     recommended = "RAISE"
                     reasons.append(
                         "Pujar guanya més que igualar: tens avantatge clar "
-                        "i el rival hauria d'abandonar sovint."
-                    )
-                    reasons.append(
-                        "Nota: el càlcul de pujar assumeix que el rival paga "
-                        "amb el mateix rang; contra el seu rang de call la teva "
-                        "equity seria menor."
+                        "i el rival s'abandona prou sovint."
                     )
 
         if abs(margin) <= CLOSE_MARGIN:
@@ -222,19 +290,9 @@ def analyze(
         confidence=confidence,
         reasons=tuple(reasons),
         equity_result=result,
+        ev_raise_optimistic=ev_raise_optimistic,
+        equity_when_called=equity_when_called,
+        fold_equity=fold_equity,
+        calling_combos=calling_combos,
+        folding_combos=folding_combos,
     )
-
-
-def _recommend_when_first(
-    pot: float, bet_size: float, equity: float
-) -> tuple[str, float]:
-    """Simple bet/check rule used when nobody has bet yet."""
-    fold_equity = alpha(pot, bet_size)
-    # EV of betting assuming a value bet is called by the range and the rest
-    # of the time everyone folds.
-    ev_bet = fold_equity * pot + (1.0 - fold_equity) * (
-        equity * (pot + 2.0 * bet_size) - bet_size
-    )
-    if equity >= VALUE_BET_EQUITY and ev_bet > 0:
-        return "BET", ev_bet
-    return "CHECK", ev_bet
