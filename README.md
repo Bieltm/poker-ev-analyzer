@@ -7,6 +7,10 @@ per estudiar mans fora de la taula.
 > mentre jugues. Serveix per revisar mans, entendre pot odds i comprovar si una
 > decisió era rendible a llarg termini.
 
+🔗 **Enllaç públic:** _encara no publicat_. Segueix els passos de
+[Publicar l'app](#publicar-lapp-amb-un-enllaç-public) i enganxa aquí la URL per
+compartir-la.
+
 ## Què fa
 
 - **Equity** de qualsevol enfrontament: mà vs mà, mà vs rang i rang vs rang.
@@ -124,10 +128,23 @@ from poker_ev import (
 
 L'app és local per defecte. Perquè qualsevol persona hi entri amb una URL:
 
-1. Puja el projecte a **GitHub**.
-2. Entra a <https://share.streamlit.io> i connecta el repositori.
-3. A **Main file path** posa `app/streamlit_app.py`.
-4. Deploy. Streamlit llegeix `requirements.txt` i `runtime.txt` automàticament.
+1. Crea un repositori buit a <https://github.com/new> (pot ser privat o públic)
+   i anota'n la URL, per exemple `https://github.com/EL_TEU_USUARI/poker-ev-analyzer.git`.
+2. Puja el projecte (el primer commit ja està fet):
+
+   ```powershell
+   git remote add origin https://github.com/EL_TEU_USUARI/poker-ev-analyzer.git
+   git branch -M main
+   git push -u origin main
+   ```
+
+3. Entra a <https://share.streamlit.io> i connecta el repositori.
+4. A **Main file path** posa `app/streamlit_app.py`.
+5. Deploy. Streamlit llegeix `requirements.txt` i `runtime.txt` automàticament.
+
+Quan tinguis la URL (semblant a `https://el-teu-usuari-poker-ev-analyzer.streamlit.app`),
+substitueix el text _encara no publicat_ de la capçalera d'aquest README per
+l'enllaç.
 
 No cal configurar cap clau ni variable d'entorn: tots els càlculs es fan al
 navegador del servidor de Streamlit i no s'envia res a cap API externa.
