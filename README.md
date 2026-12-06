@@ -7,9 +7,7 @@ per estudiar mans fora de la taula.
 > mentre jugues. Serveix per revisar mans, entendre pot odds i comprovar si una
 > decisió era rendible a llarg termini.
 
-🔗 **Enllaç públic:** _encara no publicat_. Segueix els passos de
-[Publicar l'app](#publicar-lapp-amb-un-enllaç-public) i enganxa aquí la URL per
-compartir-la.
+🔗 **Enllaç públic:** https://poker-ev-analyzer-nvwgbscsvfcztgmgpthmb6.streamlit.app/
 
 ## Què fa
 
