@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .advisor import Decision, analyze
 from .cards import (
@@ -60,24 +60,54 @@ from .scenarios import (
     load_scenario,
     save_scenario,
 )
+from .spin import (
+    SPIN_BIG_BLIND,
+    SPIN_PLAYERS,
+    SPIN_POSITIONS,
+    SPIN_SITUATIONS,
+    SPIN_SMALL_BLIND,
+    SPIN_STACK,
+    BlindLevel,
+    BlindPressure,
+    SpinChart,
+    blind_levels,
+    blind_pressure,
+    open_width_gap,
+    spin_chart,
+    spin_open_range,
+    spin_openers_for,
+    spin_situations_for,
+    spin_vs_open_range,
+)
 
 __all__ = [
     "FULL_DECK",
     "POSITIONS",
     "RANKS",
     "SITUATIONS",
+    "SPIN_BIG_BLIND",
+    "SPIN_PLAYERS",
+    "SPIN_POSITIONS",
+    "SPIN_SITUATIONS",
+    "SPIN_SMALL_BLIND",
+    "SPIN_STACK",
     "SUITS",
+    "BlindLevel",
+    "BlindPressure",
     "Decision",
     "EquityResult",
     "Evaluator",
     "PreflopChart",
     "RaiseAnalysis",
     "Scenario",
+    "SpinChart",
     "alpha",
     "all_classes",
     "all_combos",
     "analyze",
     "analyze_raise",
+    "blind_levels",
+    "blind_pressure",
     "break_even_bluff_equity",
     "category",
     "combos_for_class",
@@ -97,6 +127,7 @@ __all__ = [
     "load_scenario",
     "mdf",
     "open_range",
+    "open_width_gap",
     "openers_for",
     "parse_card",
     "parse_cards",
@@ -108,6 +139,11 @@ __all__ = [
     "required_equity",
     "save_scenario",
     "situations_for",
+    "spin_chart",
+    "spin_open_range",
+    "spin_openers_for",
+    "spin_situations_for",
+    "spin_vs_open_range",
     "spr",
     "vs_open_range",
 ]

@@ -49,6 +49,21 @@ from poker_ev.scenarios import (  # noqa: E402
     list_scenarios,
     save_scenario,
 )
+from poker_ev.spin import (  # noqa: E402
+    SPIN_BIG_BLIND,
+    SPIN_BLIND_LEVELS,
+    SPIN_PLAYERS,
+    SPIN_POSITION_NAMES,
+    SPIN_POSITIONS,
+    SPIN_SITUATION_NAMES,
+    SPIN_SMALL_BLIND,
+    SPIN_STACK,
+    blind_pressure,
+    open_width_gap,
+    spin_chart,
+    spin_openers_for,
+    spin_situations_for,
+)
 
 st.set_page_config(
     page_title="Poker EV Analyzer",
@@ -1037,6 +1052,147 @@ def page_preflop() -> None:
         st.dataframe(rows, hide_index=True, width="stretch")
 
 
+def page_spin() -> None:
+    st.subheader("Spin & Go (3 jugadors)")
+    st.caption(
+        f"Partides de {SPIN_PLAYERS} jugadors amb 500 fitxes i cegues 10/20 "
+        "(25 bb). A 3-handed cal jugar més: si esperes mans premiades, les "
+        "cegues et mengen 1,5 bb per òrbita. Són guies simplificades d'estudi, "
+        "no freqüències GTO."
+    )
+
+    control_col, level_col = st.columns(2)
+    with control_col:
+        stack = st.number_input(
+            "Stack (fitxes)",
+            min_value=1.0,
+            value=SPIN_STACK,
+            step=10.0,
+            key="spin_stack",
+        )
+    with level_col:
+        level_labels = [f"{sb:g}/{bb:g}" for sb, bb in SPIN_BLIND_LEVELS]
+        level_label = st.selectbox(
+            "Nivell de cegues",
+            level_labels,
+            index=0,
+            key="spin_level",
+        )
+    small_blind, big_blind = SPIN_BLIND_LEVELS[level_labels.index(level_label)]
+    pressure = blind_pressure(stack, small_blind, big_blind)
+
+    metrics = st.columns(4)
+    metrics[0].metric("Stack", f"{pressure.big_blinds:.1f} bb")
+    metrics[1].metric("Cost per òrbita", f"{pressure.cost_per_orbit:.0f} fitxes")
+    metrics[2].metric("Òrbites sense jugar", f"{pressure.orbits_left:.1f}")
+    metrics[3].metric("Mans aproximades", f"{pressure.hands_left:.0f}")
+
+    st.info(
+        f"Amb {stack:g} fitxes i cegues {level_label} surts amb "
+        f"{pressure.big_blinds:.0f} bb. Si passes una òrbita sencera perds "
+        f"{pressure.cost_per_orbit:g} fitxes; quan el stack baixa, has "
+        "d'empènyer abans que les ceges et deixin sense jugada."
+    )
+
+    position = st.selectbox(
+        "La teva posició",
+        SPIN_POSITIONS,
+        index=SPIN_POSITIONS.index("BTN"),
+        format_func=lambda value: SPIN_POSITION_NAMES[value],
+        key="spin_position",
+    )
+    situations = spin_situations_for(position)
+    situation = st.radio(
+        "Situació",
+        situations,
+        index=0,
+        format_func=lambda value: SPIN_SITUATION_NAMES[value],
+        horizontal=True,
+        key=f"spin_situation_{position}",
+    )
+
+    opener = None
+    if situation != "open":
+        openers = spin_openers_for(position)
+        opener = st.selectbox(
+            "Qui ha obert?",
+            openers,
+            index=len(openers) - 1,
+            format_func=lambda value: SPIN_POSITION_NAMES[value],
+            key=f"spin_opener_{position}_{situation}",
+        )
+
+    try:
+        chart = spin_chart(position, situation, opener)
+    except ValueError as error:
+        st.error(f"Rang no vàlid: {error}")
+        return
+
+    if not chart.range_text:
+        st.info(
+            "El BB no obre: si tothom passa, guanya la cega gran i veu el flop "
+            "gratis."
+        )
+        return
+
+    metrics = st.columns(3)
+    metrics[0].metric("Combos", f"{chart.combos}")
+    metrics[1].metric("Classes de mà", f"{chart.classes}")
+    metrics[2].metric("Del total", f"{chart.percent:.1%}")
+
+    grid_col, text_col = st.columns([1.25, 1])
+    with grid_col:
+        st.plotly_chart(
+            range_heatmap(range_grid(chart.range_text)),
+            width="stretch",
+            config={"displayModeBar": False},
+        )
+    with text_col:
+        st.markdown(f"**{chart.label}**")
+        st.code(chart.range_text, language=None)
+        st.caption(
+            "Pots enganxar aquest text al camp de rang del rival, però recorda "
+            "que és un rang de 3-handed i no de 6-max."
+        )
+
+    with st.expander("Per què cal jugar més ample que en 6-max"):
+        rows = []
+        for candidate in ("BTN", "SB"):
+            spin_share, six_share = open_width_gap(candidate)
+            rows.append(
+                {
+                    "Posició": candidate,
+                    "Open Spin & Go": f"{spin_share:.1%}",
+                    "Open 6-max 100 bb": f"{six_share:.1%}",
+                    "Diferència": f"{spin_share - six_share:+.1%}",
+                }
+            )
+        st.dataframe(rows, hide_index=True, width="stretch")
+        st.caption(
+            "Amb menys rivals i ceges relativament més grans robes més i has de "
+            "defensar més. Aquests rangs no tenen en compte el premi de la "
+            "partida (payjump)."
+        )
+
+    with st.expander("El rellotge de ceges"):
+        st.dataframe(
+            [
+                {
+                    "Cegues": f"{sb:g}/{bb:g}",
+                    "Stack en bb": round(stack / bb, 1),
+                }
+                for sb, bb in SPIN_BLIND_LEVELS
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+        st.caption(
+            "L'estructura varia segons el lloc; aquests nivells són orientatius. "
+            "Quan baixes de ~12 bb l'obertura normal ja no té sentit: toca "
+            "push/fold."
+        )
+
+
 def page_outs() -> None:
     st.subheader("Compta els outs")
     st.caption(
@@ -1093,8 +1249,9 @@ def main() -> None:
     st.markdown(CSS, unsafe_allow_html=True)
     st.title("♠ Poker EV Analyzer")
     st.caption(
-        "Eina d'estudi per a Texas Hold'em 6-max. Calcula equity, pot odds i EV "
-        "per revisar mans fora de la taula. No és assistència en joc."
+        "Eina d'estudi per a Texas Hold'em 6-max i Spin & Go. Calcula equity, "
+        "pot odds i EV per revisar mans fora de la taula. No és assistència "
+        "en joc."
     )
 
     with st.sidebar:
@@ -1119,16 +1276,27 @@ def main() -> None:
         )
         st.divider()
         st.caption(
-            "Versió 0.3.0 · dades 100% locals, no s'envia res a cap servidor."
+            "Versió 0.4.0 · dades 100% locals, no s'envia res a cap servidor."
         )
 
-    tab_decision, tab_preflop, tab_equity, tab_ranges, tab_outs = st.tabs(
-        ["🎯 Decisió", "📋 Preflop", "🧮 Equity", "🗺️ Rangs", "🃏 Outs"]
+    tab_decision, tab_preflop, tab_spin, tab_equity, tab_ranges, tab_outs = (
+        st.tabs(
+            [
+                "🎯 Decisió",
+                "📋 Preflop",
+                "🎰 Spin & Go",
+                "🧮 Equity",
+                "🗺️ Rangs",
+                "🃏 Outs",
+            ]
+        )
     )
     with tab_decision:
         page_decision()
     with tab_preflop:
         page_preflop()
+    with tab_spin:
+        page_spin()
     with tab_equity:
         page_equity()
     with tab_ranges:

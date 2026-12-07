@@ -1,7 +1,7 @@
 # Poker EV Analyzer
 
-Analitzador de probabilitats i decisions per a **Texas Hold'em 6-max**. Eina
-d'estudi, no d'assistència en joc (no és RTA).
+Analitzador de probabilitats i decisions per a **Texas Hold'em 6-max** i
+**Spin & Go** de 3 jugadors. Eina d'estudi, no d'assistència en joc (no és RTA).
 
 ## 🔗 Obre l'app
 
@@ -34,6 +34,7 @@ src/poker_ev/
   decisions.py         # pot odds, EV, MDF, fold equity, SPR
   raise_analysis.py    # EV de pujar contra el rang de call real
   preflop.py           # rangs preflop per posició (6-max)
+  spin.py              # rangs 3-handed i pressió de ceges (Spin & Go)
   scenarios.py         # desar/carregar escenaris en JSON
   ranges.py            # notació de rangs i graella 13x13
   advisor.py           # recomanació explicada

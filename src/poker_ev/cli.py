@@ -19,6 +19,12 @@ from .scenarios import (
     load_scenario,
     save_scenario,
 )
+from .spin import (
+    SPIN_POSITIONS,
+    blind_levels,
+    blind_pressure,
+    spin_chart,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -69,6 +75,11 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=POSITIONS,
         metavar="POS",
         help="mostra un rang preflop (UTG, MP, CO, BTN, SB, BB) i surt",
+    )
+    parser.add_argument(
+        "--spin",
+        action="store_true",
+        help="mode Spin & Go 3-handed (500 fitxes, cegues 10/20)",
     )
     parser.add_argument(
         "--situation",
@@ -267,6 +278,59 @@ def _print_preflop_chart(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_spin_chart(args: argparse.Namespace) -> int:
+    if args.preflop not in SPIN_POSITIONS:
+        print(
+            f"Error: posició de Spin & Go no vàlida {args.preflop!r}; "
+            f"usa {', '.join(SPIN_POSITIONS)}.",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        chart = spin_chart(args.preflop, args.situation, args.opener)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+
+    print(f"\n=== Rang Spin & Go: {chart.label} ===")
+    if not chart.range_text:
+        print("El BB no obre: si tothom passa, guanya la cega gran.")
+        return 0
+    print(
+        f"{chart.combos} combos ({chart.percent:.1%} de les mans), "
+        f"{chart.classes} classes de mà\n"
+    )
+    print(chart.range_text)
+    return 0
+
+
+def _print_spin_summary() -> int:
+    pressure = blind_pressure()
+    print("\n=== Spin & Go (3 jugadors, 500 fitxes, 10/20) ===")
+    print(f"Stack:                {pressure.big_blinds:.1f} BB")
+    print(
+        f"Cost per òrbita:      {pressure.cost_per_orbit:.0f} fitxes "
+        f"({pressure.cost_per_orbit / pressure.big_blind:.1f} BB)"
+    )
+    print(
+        f"Òrbites sense jugar:  {pressure.orbits_left:.1f} "
+        f"(~{pressure.hands_left:.0f} mans)"
+    )
+    print("\nObertures 3-handed:")
+    for position in ("BTN", "SB"):
+        chart = spin_chart(position, "open")
+        print(f"- {position}: {chart.combos} combos ({chart.percent:.1%})")
+        print(f"  {chart.range_text}")
+    print("\nNivells de cegues (stack en BB):")
+    for level in blind_levels():
+        print(f"- {level.label}: {level.big_blinds:.1f} BB")
+    print(
+        "\nA 3-handed cal jugar més: si passes, les ceges et mengen "
+        "1,5 BB per òrbita."
+    )
+    return 0
+
+
 def _print_scenarios(args: argparse.Namespace) -> int:
     scenarios = list_scenarios(args.scenarios_dir)
     if not scenarios:
@@ -315,6 +379,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         print(f"No existeix cap escenari anomenat {args.delete_scenario!r}.")
         return 1
+
+    if args.spin and args.preflop:
+        return _print_spin_chart(args)
+
+    if args.spin:
+        return _print_spin_summary()
 
     if args.preflop:
         return _print_preflop_chart(args)

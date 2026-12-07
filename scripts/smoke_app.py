@@ -41,6 +41,10 @@ def main() -> int:
         print("The preflop tab did not render.", file=sys.stderr)
         return 1
 
+    if "spin_position" not in selectboxes:
+        print("The Spin & Go tab did not render.", file=sys.stderr)
+        return 1
+
     buttons = {button.key for button in test.button}
     if "dec_scenario_save" not in buttons:
         print("The scenario panel did not render.", file=sys.stderr)
