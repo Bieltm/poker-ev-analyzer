@@ -1,0 +1,82 @@
+AttributeError: This app has encountered an error. The original error message is redacted to prevent data leaks. Full error details have been recorded in the logs (if you're on Streamlit Cloud, click on 'Manage app' in the lower right of your app).
+Traceback:
+File "/mount/src/poker-ev-analyzer/app/streamlit_app.py", line 1308, in <module>
+    main()
+    ~~~~^^
+File "/mount/src/poker-ev-analyzer/app/streamlit_app.py", line 1295, in main
+    page_decision()
+    ~~~~~~~~~~~~~^^
+File "/mount/src/poker-ev-analyzer/app/streamlit_app.py", line 747, in page_decision
+    equity_gauge(
+    ~~~~~~~~~~~~^
+        decision.equity,
+        ^^^^^^^^^^^^^^^^
+        decision.required_equity,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+        ACCENT[action],
+        ^^^^^^^^^^^^^^^
+    ),
+    ^
+File "/mount/src/poker-ev-analyzer/app/streamlit_app.py", line 536, in equity_gauge
+    go.Indicator(
+    ~~~~~~~~~~~~^
+        mode="gauge+number",
+        ^^^^^^^^^^^^^^^^^^^^
+    ...<11 lines>...
+        },
+        ^^
+    )
+    ^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/graph_objs/_indicator.py", line 719, in __init__
+    self._set_property("gauge", arg, gauge)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4322, in _set_property
+    _set_property_provided_value(self, name, arg, provided)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 398, in _set_property_provided_value
+    obj[name] = val
+    ~~~^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4846, in __setitem__
+    self._set_compound_prop(prop, value)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 5257, in _set_compound_prop
+    val = validator.validate_coerce(val, skip_invalid=self._skip_invalid)
+File "/home/adminuser/venv/lib/python3.13/site-packages/_plotly_utils/basevalidators.py", line 2461, in validate_coerce
+    v = self.data_class(v, skip_invalid=skip_invalid, _validate=_validate)
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/graph_objs/indicator/_gauge.py", line 325, in __init__
+    self._set_property("axis", arg, axis)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4322, in _set_property
+    _set_property_provided_value(self, name, arg, provided)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 398, in _set_property_provided_value
+    obj[name] = val
+    ~~~^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4846, in __setitem__
+    self._set_compound_prop(prop, value)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 5257, in _set_compound_prop
+    val = validator.validate_coerce(val, skip_invalid=self._skip_invalid)
+File "/home/adminuser/venv/lib/python3.13/site-packages/_plotly_utils/basevalidators.py", line 2461, in validate_coerce
+    v = self.data_class(v, skip_invalid=skip_invalid, _validate=_validate)
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/graph_objs/indicator/gauge/_axis.py", line 1053, in __init__
+    self._set_property("range", arg, range)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4322, in _set_property
+    _set_property_provided_value(self, name, arg, provided)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 398, in _set_property_provided_value
+    obj[name] = val
+    ~~~^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 4854, in __setitem__
+    self._set_prop(prop, value)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/plotly/basedatatypes.py", line 5193, in _set_prop
+    val = validator.validate_coerce(val)
+File "/home/adminuser/venv/lib/python3.13/site-packages/_plotly_utils/basevalidators.py", line 2154, in validate_coerce
+    v = to_scalar_or_list(v)
+File "/home/adminuser/venv/lib/python3.13/site-packages/_plotly_utils/basevalidators.py", line 54, in to_scalar_or_list
+    return [to_scalar_or_list(e) for e in v]
+            ~~~~~~~~~~~~~~~~~^^^
+File "/home/adminuser/venv/lib/python3.13/site-packages/_plotly_utils/basevalidators.py", line 59, in to_scalar_or_list
+    elif pd and isinstance(v, (pd.Series, pd.Index)):
