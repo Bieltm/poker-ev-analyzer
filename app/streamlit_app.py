@@ -15,8 +15,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
+# The bundled sources must win over any installed copy of the package.
+if str(SRC) in sys.path:
+    sys.path.remove(str(SRC))
+sys.path.insert(0, str(SRC))
+
+# Streamlit can re-run this script while keeping imported modules alive, so
+# after a deploy it may still hold an old ``poker_ev`` in ``sys.modules`` (this
+# caused a "cannot import name 'spin_recommendation'" ImportError). Drop the
+# cached package when it is older than the code on disk.
+_cached_spin = sys.modules.get("poker_ev.spin")
+if _cached_spin is not None and not hasattr(_cached_spin, "spin_recommendation"):
+    for _name in [
+        name
+        for name in list(sys.modules)
+        if name == "poker_ev" or name.startswith("poker_ev.")
+    ]:
+        del sys.modules[_name]
 
 # Import pandas eagerly: Plotly checks sys.modules["pandas"] without waiting for
 # a concurrent/lazy import to finish, which raises
