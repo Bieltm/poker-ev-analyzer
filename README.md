@@ -22,6 +22,18 @@ S'obre a <http://localhost:8501>.
 > També pots fer doble clic a **`iniciar_app.bat`**: crea l'entorn, instal·la les
 > dependències i obre l'app automàticament.
 
+## 🎬 Seguir una mà
+
+La pestanya **🎬 Mà** (i el botó «Segueix aquesta mà» de **Decisió** i
+**Spin & Go**) permet introduir la mà un sol cop i avançar
+**preflop → flop → turn → river**. A cada carrer indiques què fa el rival
+(check, aposta o all-in) i l'app actualitza el pot i els stacks, calcula
+l'equity i et diu què fer.
+
+També pots començar directament en un flop, turn o riu si la mà ja està
+començada. Les cartes s'introdueixen amb una graella clicable o enganxant text
+(`AhKh`, `Ah Kh`, `Ah,Kh`), i el botó **Nova mà** reinicia el seguiment.
+
 ## Estructura
 
 ```text
@@ -35,6 +47,7 @@ src/poker_ev/
   raise_analysis.py    # EV de pujar contra el rang de call real
   preflop.py           # rangs preflop per posició (6-max)
   spin.py              # rangs 3-handed, push/fold i consell de mà (Spin & Go)
+  hand_flow.py         # seguiment d'una mà carrer a carrer (pot i stacks)
   scenarios.py         # desar/carregar escenaris en JSON
   ranges.py            # notació de rangs i graella 13x13
   advisor.py           # recomanació explicada

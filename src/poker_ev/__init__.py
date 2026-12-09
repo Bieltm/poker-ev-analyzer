@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 from .advisor import Decision, analyze
 from .cards import (
@@ -33,6 +33,12 @@ from .equity import (
     probability_of_hitting,
 )
 from .evaluator import Evaluator, category, evaluate
+from .hand_flow import (
+    HandAction,
+    HandSession,
+    cards_to_deal,
+    street_for,
+)
 from .ranges import (
     all_classes,
     all_combos,
@@ -109,6 +115,8 @@ __all__ = [
     "Decision",
     "EquityResult",
     "Evaluator",
+    "HandAction",
+    "HandSession",
     "PreflopChart",
     "RaiseAnalysis",
     "Scenario",
@@ -124,6 +132,7 @@ __all__ = [
     "blind_pressure",
     "break_even_bluff_equity",
     "category",
+    "cards_to_deal",
     "combos_for_class",
     "count_combos",
     "delete_scenario",
@@ -165,6 +174,7 @@ __all__ = [
     "spin_situations_for",
     "spin_vs_open_range",
     "spr",
+    "street_for",
     "vs_open_range",
 ]
 

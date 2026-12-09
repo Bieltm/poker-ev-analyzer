@@ -23,9 +23,25 @@ sys.path.insert(0, str(SRC))
 # Streamlit can re-run this script while keeping imported modules alive, so
 # after a deploy it may still hold an old ``poker_ev`` in ``sys.modules`` (this
 # caused a "cannot import name 'spin_recommendation'" ImportError). Drop the
-# cached package when it is older than the code on disk.
+# cached package when the code on disk is a different version.
+def _disk_version() -> str | None:
+    try:
+        text = (SRC / "poker_ev" / "__init__.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith("__version__"):
+            _, _, value = line.partition("=")
+            return value.strip().strip("\"'")
+    return None
+
+
+_cached_pkg = sys.modules.get("poker_ev")
 _cached_spin = sys.modules.get("poker_ev.spin")
-if _cached_spin is not None and not hasattr(_cached_spin, "spin_recommendation"):
+if _cached_pkg is not None and (
+    not hasattr(_cached_spin, "spin_recommendation")
+    or getattr(_cached_pkg, "__version__", None) != _disk_version()
+):
     for _name in [
         name
         for name in list(sys.modules)
@@ -42,13 +58,14 @@ import streamlit as st  # noqa: E402
 
 from poker_ev import __version__ as POKER_EV_VERSION  # noqa: E402
 from poker_ev.advisor import Decision, analyze  # noqa: E402
-from poker_ev.cards import format_card, parse_cards  # noqa: E402
+from poker_ev.cards import format_card, format_cards, parse_card, parse_cards  # noqa: E402
 from poker_ev.equity import (  # noqa: E402
     equity_fixed,
     equity_hand_vs_range,
     equity_range_vs_range,
     probability_of_hitting,
 )
+from poker_ev.hand_flow import HandSession, cards_to_deal  # noqa: E402
 from poker_ev.preflop import (  # noqa: E402
     POSITION_NAMES,
     POSITIONS,
@@ -246,6 +263,117 @@ def choose_range(key: str, default_preset: str = "Top ~15%") -> tuple[str, str]:
         text = value
     label = preset if text else "Aleatori"
     return text, label
+
+
+def _card_text_callback(
+    key: str, max_cards: int, disabled: tuple[int, ...]
+) -> None:
+    """Parse the fast text field into the card picker buffer."""
+    buffer_key = f"{key}_buffer"
+    text_key = f"{key}_text"
+    raw = st.session_state.get(text_key, "")
+    if not raw.strip():
+        st.session_state[buffer_key] = []
+        st.session_state.pop(f"{key}_error", None)
+        return
+    try:
+        parsed = parse_cards(raw)
+    except (ValueError, TypeError) as error:
+        st.session_state[f"{key}_error"] = str(error)
+        return
+    if len(parsed) > max_cards:
+        st.session_state[f"{key}_error"] = f"Màxim {max_cards} cartes."
+        return
+    if len(set(parsed)) != len(parsed):
+        st.session_state[f"{key}_error"] = "Hi ha una carta repetida."
+        return
+    if set(parsed) & set(disabled):
+        st.session_state[f"{key}_error"] = "Alguna carta ja està en joc."
+        return
+    st.session_state[buffer_key] = parsed
+    st.session_state.pop(f"{key}_error", None)
+
+
+def _clear_picker(key: str) -> None:
+    for suffix in ("_buffer", "_text", "_error"):
+        st.session_state.pop(f"{key}{suffix}", None)
+
+
+def card_picker(
+    key: str,
+    max_cards: int,
+    *,
+    disabled: tuple[int, ...] = (),
+    label: str = "Cartes",
+) -> list[int]:
+    """Clickable 4x13 card grid plus a fast text field.
+
+    It returns the cards selected so far. The grid disables cards that are
+    already in play, so a click can never create a duplicate.
+    """
+    buffer_key = f"{key}_buffer"
+    text_key = f"{key}_text"
+    blocked = set(disabled)
+    if buffer_key not in st.session_state:
+        st.session_state[buffer_key] = []
+    buffer = [
+        card
+        for card in st.session_state[buffer_key]
+        if card not in blocked
+    ][:max_cards]
+    st.session_state[buffer_key] = buffer
+    if text_key not in st.session_state:
+        st.session_state[text_key] = format_cards(buffer)
+
+    st.text_input(
+        label,
+        key=text_key,
+        placeholder="AhKh o Ah Kh",
+        help=(
+            "Enganxa les cartes juntes o separades. També pots clicar la "
+            "graella de sota; cada clic afegeix una carta."
+        ),
+        on_change=_card_text_callback,
+        args=(key, max_cards, tuple(sorted(blocked))),
+    )
+    error = st.session_state.pop(f"{key}_error", None)
+    if error:
+        st.error(f"{label}: {error}")
+
+    buffer = list(st.session_state[buffer_key])
+    for suit in SUIT_ORDER:
+        columns = st.columns(13)
+        for column, rank in zip(columns, RANK_OPTIONS):
+            card_text = rank + SUITS[suit]
+            card = parse_card(card_text)
+            is_blocked = card in blocked
+            is_full = len(buffer) >= max_cards
+            if column.button(
+                f"{rank}{suit}",
+                key=f"{key}_pick_{card_text}",
+                disabled=is_blocked or is_full,
+            ):
+                st.session_state[buffer_key] = buffer + [card]
+                st.session_state[text_key] = format_cards(
+                    st.session_state[buffer_key]
+                )
+                st.rerun()
+
+    buffer = list(st.session_state[buffer_key])
+    undo_col, clear_col = st.columns(2)
+    if undo_col.button(
+        "Desfer última", key=f"{key}_undo", disabled=not buffer
+    ):
+        st.session_state[buffer_key] = buffer[:-1]
+        st.session_state[text_key] = format_cards(
+            st.session_state[buffer_key]
+        )
+        st.rerun()
+    if clear_col.button("Netejar", key=f"{key}_clear", disabled=not buffer):
+        st.session_state[buffer_key] = []
+        st.session_state[text_key] = ""
+        st.rerun()
+    return list(st.session_state[buffer_key])
 
 
 def safe_cards(text: str, label: str) -> list[int] | None:
@@ -862,6 +990,38 @@ def page_decision() -> None:
         int(seed),
     )
 
+    if board_cards:
+        st.divider()
+        st.caption(
+            "Vols veure què fer al turn i al riu amb aquest mateix board? "
+            "Passa la situació al seguiment de la mà."
+        )
+        if st.button(
+            "🎬 Segueix aquesta mà carrer a carrer",
+            key="dec_follow_hand",
+        ):
+            effective_stack = float(stack) if stack is not None else float(
+                max(pot, 100.0)
+            )
+            try:
+                session = HandSession(
+                    hero=tuple(hero_cards),
+                    villain_range_text=range_text,
+                    mode="sixmax",
+                    position="BTN",
+                    small_blind=1.0,
+                    big_blind=2.0,
+                    hero_stack=effective_stack,
+                    villain_stack=effective_stack,
+                    board=tuple(board_cards),
+                    starting_pot=float(pot),
+                    starting_to_call=float(to_call),
+                )
+            except (ValueError, TypeError) as error:
+                st.error(f"No s'ha pogut continuar la mà: {error}")
+            else:
+                _start_hand_session(session)
+
 
 def page_equity() -> None:
     st.subheader("Calculadora d'equity")
@@ -1411,6 +1571,40 @@ def _spin_hand_tab(
             "postflop; contra un all-in és la referència principal."
         )
 
+    st.divider()
+    st.markdown("**Continuar la mà**")
+    st.caption(
+        "Passa aquesta situació a la pestanya «🎬 Mà» perquè et segueixi "
+        "dient què fer al flop, al turn i al riu sense tornar a escriure res."
+    )
+    if st.button(
+        "🎬 Segueix aquesta mà carrer a carrer",
+        key="spin_follow_hand",
+    ):
+        posted = {"BTN": 0.0, "SB": small_blind, "BB": big_blind}[position]
+        open_to = None
+        if scenario == "facing_open" and to_call is not None:
+            open_to = float(to_call) + posted
+        villain_range = advice.villain_range_text or PRESETS["Top ~15%"] or ""
+        try:
+            session = HandSession(
+                hero=tuple(hero_cards),
+                villain_range_text=villain_range,
+                mode="spin",
+                position=position,
+                opener=opener,
+                preflop_scenario=scenario,
+                open_to=open_to,
+                small_blind=small_blind,
+                big_blind=big_blind,
+                hero_stack=stack,
+                villain_stack=stack,
+            )
+        except (ValueError, TypeError) as error:
+            st.error(f"No s'ha pogut continuar la mà: {error}")
+        else:
+            _start_hand_session(session)
+
 
 def page_spin() -> None:
     st.subheader("Spin & Go (3 jugadors)")
@@ -1459,6 +1653,642 @@ def page_spin() -> None:
         _spin_hand_tab(stack, small_blind, big_blind)
     with ranges_tab:
         _spin_ranges_tab(stack)
+
+
+def _start_hand_session(session: HandSession) -> None:
+    """Store a new hand and restart the app so every widget picks it up."""
+    st.session_state["hand_session"] = session
+    st.session_state["hand_range_edit"] = session.villain_range_text
+    st.session_state["hand_started_message"] = (
+        "Mà creada. Ara pots seguir-la carrer a carrer."
+    )
+    _clear_picker("hand_board")
+    st.rerun()
+
+
+def _hand_setup() -> None:
+    """Form that creates a new :class:`HandSession`."""
+    st.markdown("**1. Prepara la mà**")
+    mode_label = st.radio(
+        "Mode",
+        ["Spin & Go (3-handed)", "6-max"],
+        horizontal=True,
+        key="hand_mode",
+    )
+    is_spin = mode_label.startswith("Spin")
+    mode_key = "spin" if is_spin else "six"
+
+    left, right = st.columns([1.1, 1])
+    with left:
+        hero_cards = card_picker(
+            "hand_hero", 2, label="Les teves cartes"
+        )
+        if hero_cards:
+            st.markdown(
+                cards_html(format_cards(hero_cards)), unsafe_allow_html=True
+            )
+        range_text, _ = choose_range("hand_setup")
+
+    with right:
+        positions = SPIN_POSITIONS if is_spin else POSITIONS
+        names = SPIN_POSITION_NAMES if is_spin else POSITION_NAMES
+        position = st.selectbox(
+            "La teva posició",
+            positions,
+            index=positions.index("BTN"),
+            format_func=lambda value: names.get(value, value),
+            key=f"hand_position_{mode_key}",
+        )
+
+        hero_stack = number_input_default(
+            "Stack del hero (fitxes)",
+            f"hand_hero_stack_{mode_key}",
+            500.0 if is_spin else 200.0,
+            min_value=1.0,
+            step=10.0,
+        )
+        villain_stack = number_input_default(
+            "Stack del rival (fitxes)",
+            f"hand_villain_stack_{mode_key}",
+            500.0 if is_spin else 200.0,
+            min_value=1.0,
+            step=10.0,
+        )
+        small_blind = number_input_default(
+            "Cega petita",
+            f"hand_sb_{mode_key}",
+            10.0 if is_spin else 1.0,
+            min_value=0.5,
+            step=0.5,
+        )
+        big_blind = number_input_default(
+            "Cega gran",
+            f"hand_bb_{mode_key}",
+            20.0 if is_spin else 2.0,
+            min_value=1.0,
+            step=1.0,
+        )
+
+    start_street = st.radio(
+        "Comença a",
+        ["Preflop", "Flop", "Turn", "River"],
+        horizontal=True,
+        key=f"hand_start_{mode_key}",
+    )
+    required = {"Preflop": 0, "Flop": 3, "Turn": 4, "River": 5}[start_street]
+
+    setup_board: list[int] = []
+    start_pot: float | None = None
+    start_to_call = 0.0
+    if required:
+        setup_board = card_picker(
+            f"hand_board_setup_{start_street}",
+            required,
+            disabled=tuple(hero_cards),
+            label=f"Cartes del {start_street.lower()}",
+        )
+        if setup_board:
+            st.markdown(
+                cards_html(format_cards(setup_board)), unsafe_allow_html=True
+            )
+        pot_col, call_col = st.columns(2)
+        with pot_col:
+            start_pot = number_input_default(
+                "Pot actual (inclou l'aposta del rival)",
+                f"hand_setup_pot_{mode_key}_{start_street}",
+                100.0,
+                min_value=1.0,
+                step=float(big_blind) / 2,
+            )
+        with call_col:
+            start_to_call = number_input_default(
+                "Fitxes per igualar (0 si pots passar)",
+                f"hand_setup_call_{mode_key}_{start_street}",
+                0.0,
+                min_value=0.0,
+                step=float(big_blind) / 2,
+            )
+
+    scenario = "first_in"
+    opener: str | None = None
+    open_to: float | None = None
+    if not required:
+        openers = spin_openers_for(position) if is_spin else openers_for(position)
+        labels = {
+            "first_in": "Ningú ha obert (ets el primer)",
+            "facing_open": "Algú ha obert",
+            "facing_jam": "Algú ha fet all-in",
+        }
+        if not openers:
+            st.caption(
+                "Aquesta posició actua primer: comença tu i no pots encarar "
+                "una obertura."
+            )
+        elif position == "BB":
+            scenario = st.radio(
+                "Situació preflop",
+                ["facing_open", "facing_jam"],
+                format_func=lambda value: labels[value],
+                horizontal=True,
+                key=f"hand_scenario_{mode_key}_{position}",
+            )
+        else:
+            scenario = st.radio(
+                "Situació preflop",
+                ["first_in", "facing_open", "facing_jam"],
+                format_func=lambda value: labels[value],
+                horizontal=True,
+                key=f"hand_scenario_{mode_key}_{position}",
+            )
+
+        if scenario != "first_in":
+            format_name = (
+                (lambda value: SPIN_POSITION_NAMES.get(value, value))
+                if is_spin
+                else (lambda value: POSITION_NAMES.get(value, value))
+            )
+            opener = st.selectbox(
+                "Qui ha obert?",
+                openers,
+                index=len(openers) - 1,
+                format_func=format_name,
+                key=f"hand_opener_{mode_key}_{position}_{scenario}",
+            )
+            if scenario == "facing_open":
+                multiple = st.number_input(
+                    "Obertura a (bb)",
+                    min_value=1.0,
+                    value=3.0 if is_spin else 2.5,
+                    step=0.5,
+                    key=f"hand_open_bb_{mode_key}_{position}",
+                )
+                open_to = float(multiple) * float(big_blind)
+
+    valid_range = True
+    if range_text.strip() and len(hero_cards) == 2:
+        try:
+            parse_range(range_text, list(hero_cards))
+        except ValueError as error:
+            st.error(f"Rang del rival: {error}")
+            valid_range = False
+
+    can_start = (
+        len(hero_cards) == 2
+        and valid_range
+        and small_blind < big_blind
+        and (not required or len(setup_board) == required)
+    )
+    if small_blind >= big_blind:
+        st.error("La cega petita ha de ser més petita que la gran.")
+
+    if st.button(
+        "Comença la mà",
+        type="primary",
+        key="hand_start_button",
+        disabled=not can_start,
+    ):
+        try:
+            session = HandSession(
+                hero=tuple(hero_cards),
+                villain_range_text=range_text,
+                mode="spin" if is_spin else "sixmax",
+                position=position,
+                opener=opener,
+                preflop_scenario=scenario,
+                open_to=open_to,
+                small_blind=float(small_blind),
+                big_blind=float(big_blind),
+                hero_stack=float(hero_stack),
+                villain_stack=float(villain_stack),
+                board=tuple(setup_board) if required else (),
+                starting_pot=start_pot if required else None,
+                starting_to_call=float(start_to_call) if required else 0.0,
+            )
+        except (ValueError, TypeError) as error:
+            st.error(f"No s'ha pogut començar la mà: {error}")
+        else:
+            _clear_picker("hand_hero")
+            _clear_picker(f"hand_board_setup_{start_street}")
+            _start_hand_session(session)
+
+
+def _hand_metrics(session: HandSession) -> None:
+    columns = st.columns(5)
+    columns[0].metric("Carrer", session.street)
+    columns[1].metric("Pot", f"{session.pot:g}")
+    columns[2].metric("Stack hero", f"{session.hero_stack:g}")
+    columns[3].metric("Stack rival", f"{session.villain_stack:g}")
+    columns[4].metric("A pagar", f"{session.effective_to_call:g}")
+
+
+def _hand_cards(session: HandSession) -> None:
+    st.markdown("**Les teves cartes**")
+    st.markdown(cards_html(format_cards(session.hero)), unsafe_allow_html=True)
+    if session.board:
+        st.markdown(f"**Board ({session.street})**")
+        st.markdown(
+            cards_html(format_cards(session.board)), unsafe_allow_html=True
+        )
+
+
+def _hand_config(session: HandSession) -> None:
+    with st.expander("⚙️ Configuració de la mà"):
+        st.caption(
+            f"Mode: {'Spin & Go' if session.mode == 'spin' else '6-max'} · "
+            f"posició {session.position} · cegues "
+            f"{session.small_blind:g}/{session.big_blind:g}."
+        )
+        new_range = st.text_input(
+            "Rang del rival",
+            key="hand_range_edit",
+            help="Es manté durant tota la mà. El pots ajustar quan vulguis.",
+        )
+        if st.button("Actualitza el rang", key="hand_range_apply"):
+            try:
+                session.set_villain_range(new_range)
+            except ValueError as error:
+                st.error(f"Rang no vàlid: {error}")
+            else:
+                st.success("Rang actualitzat.")
+
+
+def _hand_log(session: HandSession) -> None:
+    if not session.actions:
+        st.caption("Encara no hi ha accions registrades.")
+        return
+    rows = [
+        {
+            "Carrer": action.street,
+            "Qui": "Tu" if action.actor == "hero" else "Rival",
+            "Acció": action.label,
+            "Fitxes": f"{action.amount:g}",
+            "Pot": f"{action.pot_after:g}",
+            "Stack tu": f"{action.hero_stack_after:g}",
+            "Stack rival": f"{action.villain_stack_after:g}",
+            "Consell": action.advice or "",
+        }
+        for action in session.actions
+    ]
+    st.dataframe(rows, hide_index=True, width="stretch")
+
+
+def _hand_villain_turn(session: HandSession) -> None:
+    st.markdown(f"**{session.street}: acció del rival**")
+    choice = st.radio(
+        "El rival...",
+        ["Check", "Bet", "All-in"],
+        horizontal=True,
+        key="hand_villain_choice",
+    )
+    amount = None
+    if choice == "Bet":
+        amount = st.number_input(
+            "Aposta del rival (fitxes)",
+            min_value=float(session.big_blind),
+            value=float(max(session.big_blind, round(session.pot * 0.5))),
+            step=float(session.big_blind) / 2,
+            key="hand_villain_bet_amount",
+        )
+    if st.button("Aplica l'acció del rival", key="hand_villain_apply"):
+        try:
+            if choice == "Check":
+                session.villain_check()
+            elif choice == "Bet":
+                session.villain_bet(float(amount))
+            else:
+                session.villain_all_in()
+        except ValueError as error:
+            st.error(f"No s'ha pogut aplicar: {error}")
+        else:
+            st.rerun()
+
+
+def _hand_hero_turn(session: HandSession) -> None:
+    street_cards = len(session.board)
+    iterations = 10_000 if street_cards <= 3 else None
+    try:
+        with st.spinner("Calculant equity i EV..."):
+            decision, combos = compute_decision(
+                format_cards(session.hero),
+                format_cards(session.board),
+                session.villain_range_text,
+                session.pot,
+                session.effective_to_call,
+                session.hero_stack,
+                iterations,
+                7,
+            )
+    except (ValueError, RuntimeError) as error:
+        st.error(f"No s'ha pogut calcular el consell: {error}")
+        return
+
+    st.divider()
+    result_left, result_right = st.columns([1, 1.2])
+    with result_left:
+        action = decision.action
+        st.markdown(
+            f'<span class="action-badge" style="background:'
+            f'{ACCENT.get(action, "#64748b")}">{action}</span>',
+            unsafe_allow_html=True,
+        )
+        st.caption(f"Confiança: {decision.confidence}")
+        st.plotly_chart(
+            equity_gauge(
+                decision.equity,
+                decision.required_equity,
+                ACCENT.get(action, "#64748b"),
+            ),
+            width="stretch",
+            config={"displayModeBar": False},
+        )
+    with result_right:
+        metrics = st.columns(2)
+        metrics[0].metric("Equity", f"{decision.equity:.1%}")
+        metrics[1].metric(
+            "Equity requerida",
+            f"{decision.required_equity:.1%}"
+            if decision.to_call > 0
+            else "—",
+        )
+        metrics[0].metric("EV d'igualar", f"{decision.ev_call:+.1f}")
+        metrics[1].metric(
+            "EV de pujar" if decision.to_call > 0 else "EV d'apostar",
+            f"{decision.ev_raise:+.1f}"
+            if decision.ev_raise is not None
+            else "—",
+        )
+        st.caption(
+            "Rang rival: "
+            f"{session.villain_range_text or 'aleatori'} ({combos} combos)."
+        )
+
+    with st.expander("Per què?", expanded=True):
+        for reason in decision.reasons:
+            st.markdown(f"- {reason}")
+
+    if (
+        session.mode == "spin"
+        and session.street == "Preflop"
+        and not (
+            session.preflop_scenario == "first_in"
+            and session.position == "BB"
+        )
+    ):
+        try:
+            spin_advice = spin_recommendation(
+                session.hero,
+                session.position,
+                session.preflop_scenario,
+                opener=session.opener,
+                stack_bb=session.hero_stack / session.big_blind,
+                pot=session.pot,
+                to_call=session.effective_to_call,
+                iterations=5_000,
+            )
+        except (ValueError, RuntimeError) as error:
+            st.warning(f"No s'ha pogut calcular el consell de Spin & Go: {error}")
+        else:
+            st.info(
+                f"**Consell Spin & Go: {spin_advice.action}** · "
+                f"{spin_advice.hand} · {spin_advice.stack_big_blinds:.1f} bb"
+            )
+            for reason in spin_advice.reasons[:3]:
+                st.caption(f"• {reason}")
+
+    st.markdown("**La teva acció**")
+    if session.to_call > 0:
+        max_total = session.hero_commitment + session.hero_stack
+        min_total = session.hero_commitment + session.to_call
+        suggested = min(
+            max_total,
+            max(
+                min_total + session.big_blind,
+                session.hero_commitment + 3 * session.to_call,
+            ),
+        )
+        amount_label = "Puja a (fitxes)"
+        verb = "Raise"
+        if max_total >= min_total + session.big_blind:
+            amount = st.number_input(
+                amount_label,
+                min_value=float(min_total + session.big_blind),
+                max_value=float(max_total),
+                value=float(suggested),
+                step=float(session.big_blind) / 2,
+                key=f"hand_amount_{len(session.actions)}",
+            )
+        else:
+            amount = None
+    else:
+        max_total = session.hero_commitment + session.hero_stack
+        min_total = session.hero_commitment + session.big_blind
+        if session.street == "Preflop":
+            suggested = max(min_total, 3 * session.big_blind)
+        else:
+            suggested = max(min_total, round(session.pot * 0.66))
+        suggested = min(max_total, suggested)
+        amount_label = (
+            "Obre a (fitxes)" if session.street == "Preflop" else "Aposta a (fitxes)"
+        )
+        verb = "Obre" if session.street == "Preflop" else "Bet"
+        if max_total >= min_total:
+            amount = st.number_input(
+                amount_label,
+                min_value=float(min_total),
+                max_value=float(max_total),
+                value=float(suggested),
+                step=float(session.big_blind) / 2,
+                key=f"hand_amount_{len(session.actions)}",
+            )
+        else:
+            amount = None
+
+    fold_col, passive_col, aggro_col, allin_col = st.columns(4)
+    if fold_col.button("Fold", key="hand_hero_fold", width="stretch"):
+        session.hero_fold(
+            advice=decision.action, equity=decision.equity
+        )
+        st.rerun()
+    if session.to_call > 0:
+        if passive_col.button(
+            f"Call {session.effective_to_call:g}",
+            key="hand_hero_call",
+            width="stretch",
+        ):
+            session.hero_call(
+                advice=decision.action, equity=decision.equity
+            )
+            st.rerun()
+    else:
+        can_check = not (
+            session.street == "Preflop" and session.position != "BB"
+        )
+        if passive_col.button(
+            "Check",
+            key="hand_hero_check",
+            disabled=not can_check,
+            width="stretch",
+        ):
+            session.hero_check(
+                advice=decision.action, equity=decision.equity
+            )
+            st.rerun()
+    if amount is None:
+        aggro_col.caption("Stack insuficient per apostar o pujar.")
+    elif aggro_col.button(
+        verb, key=f"hand_hero_{verb.lower()}", width="stretch"
+    ):
+        try:
+            if session.to_call > 0:
+                session.hero_raise_to(
+                    float(amount),
+                    advice=decision.action,
+                    equity=decision.equity,
+                )
+            else:
+                session.hero_bet(
+                    float(amount),
+                    advice=decision.action,
+                    equity=decision.equity,
+                )
+        except ValueError as error:
+            st.error(f"No s'ha pogut aplicar: {error}")
+        else:
+            st.rerun()
+    if allin_col.button(
+        "All-in",
+        key="hand_hero_allin",
+        disabled=session.hero_stack <= 0,
+        width="stretch",
+    ):
+        session.hero_all_in(
+            advice=decision.action, equity=decision.equity
+        )
+        st.rerun()
+
+
+def _hand_villain_response(session: HandSession) -> None:
+    owed = max(
+        0.0, session.pending_aggression - session.villain_commitment
+    )
+    owed = min(owed, session.villain_stack)
+    st.markdown(
+        f"**El rival respon a la teva aposta** · ha de pagar {owed:g} fitxes."
+    )
+    fold_col, call_col = st.columns(2)
+    if fold_col.button("El rival es retira", key="hand_response_fold"):
+        session.villain_respond_fold()
+        st.rerun()
+    if call_col.button(
+        f"El rival iguala {owed:g}", key="hand_response_call"
+    ):
+        session.villain_respond_call()
+        st.rerun()
+
+
+def _hand_deal(session: HandSession) -> None:
+    needed = cards_to_deal(len(session.board))
+    labels = {3: "Cartes del flop", 1: "Carta del turn"}
+    if len(session.board) == 4:
+        label = "Carta del riu"
+    elif len(session.board) == 0:
+        label = labels[3]
+    else:
+        label = labels[1]
+    st.markdown(f"**{label}**")
+    if session.status == "allin":
+        st.caption("Mà all-in: reparteix les cartes que falten.")
+    cards = card_picker(
+        "hand_board",
+        needed,
+        disabled=tuple(session.hero) + tuple(session.board),
+        label=label,
+    )
+    if st.button(
+        "Reparteix",
+        type="primary",
+        key="hand_deal_button",
+        disabled=len(cards) != needed,
+    ):
+        try:
+            session.deal(cards)
+        except ValueError as error:
+            st.error(f"No s'ha pogut repartir: {error}")
+        else:
+            _clear_picker("hand_board")
+            st.rerun()
+
+
+def _hand_done(session: HandSession) -> None:
+    if session.status == "folded":
+        st.error("T'has retirat. La mà s'ha acabat.")
+    elif session.winner == "hero":
+        st.success(
+            f"El rival s'ha retirat: guanyes el pot de {session.pot:g} fitxes."
+        )
+    elif session.status == "allin":
+        st.info("Mà all-in. Aquest és el board final i la teva equity.")
+        try:
+            result = session.showdown_equity(
+                iterations=10_000 if len(session.board) < 5 else None
+            )
+        except ValueError as error:
+            st.warning(f"No s'ha pogut calcular l'equity: {error}")
+        else:
+            st.plotly_chart(
+                equity_gauge(result.equity, 0.0, "#3b82f6"),
+                width="stretch",
+                config={"displayModeBar": False},
+            )
+            metrics = st.columns(3)
+            metrics[0].metric("Equity", f"{result.equity:.1%}")
+            metrics[1].metric("Guanyes", f"{result.win:.1%}")
+            metrics[2].metric("Empats", f"{result.tie:.1%}")
+    else:
+        st.success("Mà completada fins al riu.")
+
+
+def page_hand() -> None:
+    st.subheader("Segueix la mà")
+    st.caption(
+        "Introdueix la mà una sola vegada i avança carrer a carrer. A cada "
+        "flop, turn i riu tens el consell, l'equity i el pot actualitzat."
+    )
+    message = st.session_state.pop("hand_started_message", None)
+    if message:
+        st.success(message)
+
+    session = st.session_state.get("hand_session")
+    if session is None:
+        _hand_setup()
+        return
+
+    new_col, _ = st.columns([1, 4])
+    if new_col.button("Nova mà", key="hand_new"):
+        st.session_state.pop("hand_session", None)
+        st.session_state.pop("hand_range_edit", None)
+        _clear_picker("hand_board")
+        st.rerun()
+
+    _hand_metrics(session)
+    _hand_cards(session)
+    _hand_config(session)
+
+    if session.phase == "hero":
+        _hand_hero_turn(session)
+    elif session.phase == "villain":
+        _hand_villain_turn(session)
+    elif session.phase == "response":
+        _hand_villain_response(session)
+    elif session.phase == "deal":
+        _hand_deal(session)
+    elif session.phase == "done":
+        _hand_done(session)
+    else:
+        st.error(f"Fase desconeguda: {session.phase}")
+
+    with st.expander("📜 Historial de la mà", expanded=session.phase == "done"):
+        _hand_log(session)
 
 
 def page_outs() -> None:
@@ -1530,6 +2360,7 @@ def main() -> None:
 2. Selecciona el **rang del rival**.
 3. Indica el **pot** i quant has de **posar per igualar**.
 4. Llegeix l'**equity**, les **pot odds**, l'**EV** i la recomanació.
+5. A **🎬 Mà** pots seguir la mà sencera carrer a carrer.
 """
         )
         st.divider()
@@ -1548,20 +2379,29 @@ def main() -> None:
             "cap servidor."
         )
 
-    tab_decision, tab_preflop, tab_spin, tab_equity, tab_ranges, tab_outs = (
-        st.tabs(
-            [
-                "🎯 Decisió",
-                "📋 Preflop",
-                "🎰 Spin & Go",
-                "🧮 Equity",
-                "🗺️ Rangs",
-                "🃏 Outs",
-            ]
-        )
+    (
+        tab_decision,
+        tab_hand,
+        tab_preflop,
+        tab_spin,
+        tab_equity,
+        tab_ranges,
+        tab_outs,
+    ) = st.tabs(
+        [
+            "🎯 Decisió",
+            "🎬 Mà",
+            "📋 Preflop",
+            "🎰 Spin & Go",
+            "🧮 Equity",
+            "🗺️ Rangs",
+            "🃏 Outs",
+        ]
     )
     with tab_decision:
         page_decision()
+    with tab_hand:
+        page_hand()
     with tab_preflop:
         page_preflop()
     with tab_spin:

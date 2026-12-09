@@ -50,9 +50,15 @@ def main() -> int:
         print("The scenario panel did not render.", file=sys.stderr)
         return 1
 
+    text_inputs = {field.key for field in test.text_input}
+    if "hand_hero_text" not in text_inputs or "hand_start_button" not in buttons:
+        print("The hand-following tab did not render.", file=sys.stderr)
+        return 1
+
     print(
         f"OK: {len(test.tabs)} tabs, {len(test.metric)} metrics, "
-        f"{len(selectboxes)} selectboxes, {len(buttons)} buttons rendered."
+        f"{len(selectboxes)} selectboxes, {len(buttons)} buttons, "
+        f"{len(text_inputs)} text fields rendered."
     )
     return 0
 
