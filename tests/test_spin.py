@@ -2,18 +2,24 @@ from __future__ import annotations
 
 import pytest
 
+from poker_ev.cards import parse_cards
 from poker_ev.preflop import open_range as six_max_open_range
 from poker_ev.ranges import count_combos
 from poker_ev.spin import (
     SPIN_PLAYERS,
     SPIN_POSITIONS,
+    SPIN_PUSH_THRESHOLD_BB,
+    SPIN_SHORT_STACK_BB,
     SPIN_STACK,
     blind_levels,
     blind_pressure,
     open_width_gap,
+    spin_call_jam_range,
     spin_chart,
     spin_open_range,
     spin_openers_for,
+    spin_push_range,
+    spin_recommendation,
     spin_situations_for,
     spin_vs_open_range,
 )
@@ -103,3 +109,128 @@ def test_invalid_requests() -> None:
         blind_pressure(stack=0)
     with pytest.raises(ValueError):
         blind_pressure(big_blind=5, small_blind=10)
+
+
+def test_push_ranges_widen_as_the_stack_shrinks() -> None:
+    for position in ("BTN", "SB"):
+        short = spin_push_range(position, SPIN_SHORT_STACK_BB)
+        medium = spin_push_range(position, SPIN_PUSH_THRESHOLD_BB)
+        assert count_combos(short) > count_combos(medium)
+    with pytest.raises(ValueError):
+        spin_push_range("BTN", SPIN_PUSH_THRESHOLD_BB + 1)
+
+
+def test_deep_first_in_opens_or_folds() -> None:
+    strong = spin_recommendation(
+        parse_cards("As Ah"), "BTN", "first_in", stack_bb=25
+    )
+    assert strong.action == "OPEN"
+    assert strong.in_range
+    weak = spin_recommendation(parse_cards("7c 2d"), "BTN", "first_in", stack_bb=25)
+    assert weak.action == "FOLD"
+    assert not weak.in_range
+
+
+def test_short_first_in_is_push_or_fold() -> None:
+    strong = spin_recommendation(
+        parse_cards("As Ah"), "BTN", "first_in", stack_bb=8
+    )
+    assert strong.action == "PUSH"
+    weak = spin_recommendation(parse_cards("7c 2d"), "SB", "first_in", stack_bb=5)
+    assert weak.action == "FOLD"
+
+
+def test_facing_open_three_bets_calls_or_folds() -> None:
+    three_bet = spin_recommendation(
+        parse_cards("As Ah"),
+        "BB",
+        "facing_open",
+        opener="BTN",
+        stack_bb=25,
+        pot=70,
+        to_call=20,
+    )
+    assert three_bet.action == "THREE_BET"
+    assert three_bet.call is not None and three_bet.call.profitable
+
+    call = spin_recommendation(
+        parse_cards("9h 8h"),
+        "BB",
+        "facing_open",
+        opener="BTN",
+        stack_bb=25,
+        pot=70,
+        to_call=20,
+    )
+    assert call.action == "CALL"
+
+    fold = spin_recommendation(
+        parse_cards("7c 2d"),
+        "BB",
+        "facing_open",
+        opener="BTN",
+        stack_bb=25,
+        pot=70,
+        to_call=20,
+    )
+    assert fold.action == "FOLD"
+
+
+def test_short_stack_flat_becomes_push_or_fold() -> None:
+    advice = spin_recommendation(
+        parse_cards("9h 8h"),
+        "BB",
+        "facing_open",
+        opener="BTN",
+        stack_bb=8,
+        pot=70,
+        to_call=20,
+    )
+    assert advice.action == "FOLD"
+    assert any("no facis flat" in reason for reason in advice.reasons)
+
+
+def test_facing_jam_uses_equity_and_call_chart() -> None:
+    strong = spin_recommendation(
+        parse_cards("As Ah"),
+        "BB",
+        "facing_jam",
+        opener="BTN",
+        stack_bb=25,
+        pot=530,
+        to_call=480,
+    )
+    assert strong.action == "CALL"
+    assert strong.call is not None and strong.call.profitable
+
+    weak = spin_recommendation(
+        parse_cards("7c 2d"),
+        "BB",
+        "facing_jam",
+        opener="BTN",
+        stack_bb=25,
+        pot=530,
+        to_call=480,
+    )
+    assert weak.action == "FOLD"
+    assert weak.call is not None and not weak.call.profitable
+
+
+def test_call_jam_ranges_are_tighter_than_push_ranges() -> None:
+    for hero, jammer in (("SB", "BTN"), ("BB", "BTN"), ("BB", "SB")):
+        call_jam = spin_call_jam_range(hero, jammer)
+        shove = spin_push_range(jammer, SPIN_SHORT_STACK_BB)
+        assert count_combos(call_jam) < count_combos(shove)
+
+
+def test_invalid_recommendations_raise() -> None:
+    with pytest.raises(ValueError):
+        spin_recommendation(parse_cards("As Ah"), "BB", "first_in")
+    with pytest.raises(ValueError):
+        spin_recommendation(parse_cards("As Ah"), "BTN", "facing_open", opener="SB")
+    with pytest.raises(ValueError):
+        spin_recommendation(parse_cards("As Ah"), "BB", "facing_open")
+    with pytest.raises(ValueError):
+        spin_recommendation(parse_cards("As Ah"), "BB", "facing_jam", opener="BTN")
+    with pytest.raises(ValueError):
+        spin_recommendation(parse_cards("As Ah"), "BB", "unknown")

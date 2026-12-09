@@ -18,6 +18,10 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+# Import pandas eagerly: Plotly checks sys.modules["pandas"] without waiting for
+# a concurrent/lazy import to finish, which raises
+# "module 'pandas' has no attribute 'Series'" on cold starts (plotly#2433).
+import pandas as pd  # noqa: E402,F401
 import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 
@@ -62,6 +66,7 @@ from poker_ev.spin import (  # noqa: E402
     open_width_gap,
     spin_chart,
     spin_openers_for,
+    spin_recommendation,
     spin_situations_for,
 )
 
@@ -99,6 +104,9 @@ ACCENT = {
     "CHECK": "#94a3b8",
     "BET": "#22c55e",
     "RAISE": "#22c55e",
+    "OPEN": "#22c55e",
+    "PUSH": "#f97316",
+    "THREE_BET": "#a855f7",
 }
 
 CSS = """
@@ -487,6 +495,29 @@ def compute_decision(
         seed=seed,
     )
     return decision, combos
+
+
+@st.cache_data(show_spinner=False)
+def compute_spin_advice(
+    hero_text: str,
+    position: str,
+    scenario: str,
+    opener: str | None,
+    stack_bb: float,
+    pot: float | None,
+    to_call: float | None,
+    iterations: int | None,
+):
+    return spin_recommendation(
+        parse_cards(hero_text),
+        position,
+        scenario,
+        opener=opener,
+        stack_bb=stack_bb,
+        pot=pot,
+        to_call=to_call,
+        iterations=iterations,
+    )
 
 
 @st.cache_data(show_spinner=False)
@@ -1052,48 +1083,7 @@ def page_preflop() -> None:
         st.dataframe(rows, hide_index=True, width="stretch")
 
 
-def page_spin() -> None:
-    st.subheader("Spin & Go (3 jugadors)")
-    st.caption(
-        f"Partides de {SPIN_PLAYERS} jugadors amb 500 fitxes i cegues 10/20 "
-        "(25 bb). A 3-handed cal jugar més: si esperes mans premiades, les "
-        "cegues et mengen 1,5 bb per òrbita. Són guies simplificades d'estudi, "
-        "no freqüències GTO."
-    )
-
-    control_col, level_col = st.columns(2)
-    with control_col:
-        stack = st.number_input(
-            "Stack (fitxes)",
-            min_value=1.0,
-            value=SPIN_STACK,
-            step=10.0,
-            key="spin_stack",
-        )
-    with level_col:
-        level_labels = [f"{sb:g}/{bb:g}" for sb, bb in SPIN_BLIND_LEVELS]
-        level_label = st.selectbox(
-            "Nivell de cegues",
-            level_labels,
-            index=0,
-            key="spin_level",
-        )
-    small_blind, big_blind = SPIN_BLIND_LEVELS[level_labels.index(level_label)]
-    pressure = blind_pressure(stack, small_blind, big_blind)
-
-    metrics = st.columns(4)
-    metrics[0].metric("Stack", f"{pressure.big_blinds:.1f} bb")
-    metrics[1].metric("Cost per òrbita", f"{pressure.cost_per_orbit:.0f} fitxes")
-    metrics[2].metric("Òrbites sense jugar", f"{pressure.orbits_left:.1f}")
-    metrics[3].metric("Mans aproximades", f"{pressure.hands_left:.0f}")
-
-    st.info(
-        f"Amb {stack:g} fitxes i cegues {level_label} surts amb "
-        f"{pressure.big_blinds:.0f} bb. Si passes una òrbita sencera perds "
-        f"{pressure.cost_per_orbit:g} fitxes; quan el stack baixa, has "
-        "d'empènyer abans que les ceges et deixin sense jugada."
-    )
-
+def _spin_ranges_tab(stack: float) -> None:
     position = st.selectbox(
         "La teva posició",
         SPIN_POSITIONS,
@@ -1191,6 +1181,268 @@ def page_spin() -> None:
             "Quan baixes de ~12 bb l'obertura normal ja no té sentit: toca "
             "push/fold."
         )
+
+
+def _spin_call_inputs(
+    position: str,
+    scenario: str,
+    small_blind: float,
+    big_blind: float,
+    stack: float,
+) -> tuple[float, float]:
+    """Pot and to-call inputs for the spots that face a bet."""
+    posted = {"BTN": 0.0, "SB": small_blind, "BB": big_blind}[position]
+    key = f"spin_hand_preset_{position}_{scenario}"
+
+    if scenario == "facing_open":
+        options = {
+            "Obertura a 2 bb": 2.0,
+            "Obertura a 3 bb": 3.0,
+            "Personalitzat": None,
+        }
+        preset = st.selectbox("Aposta del rival", list(options), key=key)
+        multiple = options[preset]
+        if multiple is not None:
+            raise_to = multiple * big_blind
+            pot = small_blind + big_blind + raise_to
+            to_call = max(0.0, raise_to - posted)
+        else:
+            pot = st.number_input(
+                "Pot actual (inclou l'aposta)",
+                min_value=1.0,
+                value=float(small_blind + big_blind + 2 * big_blind),
+                step=big_blind / 2,
+                key=f"{key}_pot",
+            )
+            to_call = st.number_input(
+                "Fitxes per igualar",
+                min_value=0.0,
+                value=float(max(0.0, 2 * big_blind - posted)),
+                step=big_blind / 2,
+                key=f"{key}_to_call",
+            )
+    else:  # facing_jam
+        options = {"All-in (stack sencer)": True, "Personalitzat": False}
+        preset = st.selectbox("Mida de l'all-in", list(options), key=key)
+        if options[preset]:
+            pot = small_blind + big_blind + stack
+            to_call = max(0.0, stack - posted)
+        else:
+            pot = st.number_input(
+                "Pot actual (inclou l'all-in)",
+                min_value=1.0,
+                value=float(small_blind + big_blind + stack),
+                step=big_blind / 2,
+                key=f"{key}_pot",
+            )
+            to_call = st.number_input(
+                "Fitxes per igualar",
+                min_value=0.0,
+                value=float(max(0.0, stack - posted)),
+                step=big_blind / 2,
+                key=f"{key}_to_call",
+            )
+
+    st.caption(f"Pot {pot:g} fitxes · has de pagar {to_call:g}.")
+    return pot, to_call
+
+
+def _spin_hand_tab(
+    stack: float, small_blind: float, big_blind: float
+) -> None:
+    st.caption(
+        "Tria la teva mà, la posició i l'escenari. La recomanació surt dels "
+        "rangs de la sub-pestanya «Rangs» i, quan hi ha una aposta, de l'equity "
+        "contra el rang del rival."
+    )
+
+    scenario_labels = {
+        "first_in": "Ningú ha obert (ets el primer)",
+        "facing_open": "Algú ha obert (raise)",
+        "facing_jam": "Algú ha fet all-in",
+    }
+
+    left, right = st.columns([1, 1.4])
+    with left:
+        st.markdown("**Les teves cartes**")
+        card_one = card_input("Carta 1", "spin_hand_c1", "A", "♠")
+        card_two = card_input("Carta 2", "spin_hand_c2", "K", "♠")
+        st.markdown(cards_html(card_one + card_two), unsafe_allow_html=True)
+
+    with right:
+        position = st.selectbox(
+            "La teva posició",
+            SPIN_POSITIONS,
+            index=SPIN_POSITIONS.index("BTN"),
+            format_func=lambda value: SPIN_POSITION_NAMES[value],
+            key="spin_hand_position",
+        )
+        scenario = st.radio(
+            "Escenari",
+            list(scenario_labels),
+            format_func=lambda value: scenario_labels[value],
+            key="spin_hand_scenario",
+        )
+        opener = None
+        pot = None
+        to_call = None
+
+        if scenario == "first_in":
+            if position == "BB":
+                st.info(
+                    "El BB no pot ser el primer en actuar: si tothom passa, "
+                    "guanya la cega gran i veu el flop gratis."
+                )
+                return
+        else:
+            openers = spin_openers_for(position)
+            if not openers:
+                st.info(
+                    f"El {position} actua primer: no pot encarar l'obertura "
+                    "d'un altre jugador."
+                )
+                return
+            opener = st.selectbox(
+                "Qui ha obert?",
+                openers,
+                index=len(openers) - 1,
+                format_func=lambda value: SPIN_POSITION_NAMES[value],
+                key=f"spin_hand_opener_{position}",
+            )
+            pot, to_call = _spin_call_inputs(
+                position, scenario, small_blind, big_blind, stack
+            )
+
+    hero_cards = safe_cards(card_one + card_two, "Les teves cartes")
+    if hero_cards is None:
+        return
+    if len(hero_cards) != 2:
+        st.error("Cal triar exactament dues cartes.")
+        return
+    if not check_unique(hero_cards):
+        return
+
+    try:
+        with st.spinner("Calculant equity i consell..."):
+            advice = compute_spin_advice(
+                card_one + card_two,
+                position,
+                scenario,
+                opener,
+                stack / big_blind,
+                pot,
+                to_call,
+                None,
+            )
+    except (ValueError, RuntimeError) as error:
+        st.error(f"No s'ha pogut calcular el consell: {error}")
+        return
+
+    st.divider()
+    result_left, result_right = st.columns([1, 1.2])
+    with result_left:
+        color = ACCENT.get(advice.action, "#64748b")
+        st.markdown(
+            f'<span class="action-badge" style="background:{color}">'
+            f"{advice.action}</span>",
+            unsafe_allow_html=True,
+        )
+        st.markdown(cards_html(card_one + card_two), unsafe_allow_html=True)
+        st.caption(
+            f"Mà: **{advice.hand}** · {advice.stack_big_blinds:.1f} bb · "
+            f"{SPIN_POSITION_NAMES[advice.position]}"
+        )
+        if advice.call is not None:
+            st.plotly_chart(
+                equity_gauge(
+                    advice.call.equity,
+                    advice.call.required_equity,
+                    color,
+                ),
+                width="stretch",
+                config={"displayModeBar": False},
+            )
+            st.caption("La línia blanca marca l'equity requerida per pagar.")
+
+    with result_right:
+        if advice.call is not None:
+            call = advice.call
+            metrics = st.columns(2)
+            metrics[0].metric("Equity vs rang", f"{call.equity:.1%}")
+            metrics[1].metric("Equity requerida", f"{call.required_equity:.1%}")
+            metrics[0].metric("EV d'igualar", f"{call.ev_call:+.1f}")
+            metrics[1].metric(
+                "Pot odds",
+                f"{call.to_call / (call.pot + call.to_call):.1%}",
+            )
+            if call.profitable:
+                st.success("El call és rendible a aquest preu.")
+            else:
+                st.error("El call no és rendible a aquest preu.")
+
+        st.markdown("**Per què?**")
+        for reason in advice.reasons:
+            st.markdown(f"- {reason}")
+
+    with st.expander("El rang associat a aquesta decisió"):
+        st.code(advice.range_text, language=None)
+        if advice.villain_range_text:
+            st.markdown("**Rang del rival (hipòtesi):**")
+            st.code(advice.villain_range_text, language=None)
+        st.caption(
+            "Aquests rangs són guies simplificades d'estudi, no equilibris "
+            "Nash. L'equity contra un open és preflop i no té en compte el joc "
+            "postflop; contra un all-in és la referència principal."
+        )
+
+
+def page_spin() -> None:
+    st.subheader("Spin & Go (3 jugadors)")
+    st.caption(
+        f"Partides de {SPIN_PLAYERS} jugadors amb 500 fitxes i cegues 10/20 "
+        "(25 bb). A 3-handed cal jugar més: si esperes mans premiades, les "
+        "cegues et mengen 1,5 bb per òrbita. Són guies simplificades d'estudi, "
+        "no freqüències GTO."
+    )
+
+    control_col, level_col = st.columns(2)
+    with control_col:
+        stack = st.number_input(
+            "Stack (fitxes)",
+            min_value=1.0,
+            value=SPIN_STACK,
+            step=10.0,
+            key="spin_stack",
+        )
+    with level_col:
+        level_labels = [f"{sb:g}/{bb:g}" for sb, bb in SPIN_BLIND_LEVELS]
+        level_label = st.selectbox(
+            "Nivell de cegues",
+            level_labels,
+            index=0,
+            key="spin_level",
+        )
+    small_blind, big_blind = SPIN_BLIND_LEVELS[level_labels.index(level_label)]
+    pressure = blind_pressure(stack, small_blind, big_blind)
+
+    metrics = st.columns(4)
+    metrics[0].metric("Stack", f"{pressure.big_blinds:.1f} bb")
+    metrics[1].metric("Cost per òrbita", f"{pressure.cost_per_orbit:.0f} fitxes")
+    metrics[2].metric("Òrbites sense jugar", f"{pressure.orbits_left:.1f}")
+    metrics[3].metric("Mans aproximades", f"{pressure.hands_left:.0f}")
+
+    st.info(
+        f"Amb {stack:g} fitxes i cegues {level_label} surts amb "
+        f"{pressure.big_blinds:.0f} bb. Si passes una òrbita sencera perds "
+        f"{pressure.cost_per_orbit:g} fitxes; quan el stack baixa, has "
+        "d'empènyer abans que les ceges et deixin sense jugada."
+    )
+
+    hand_tab, ranges_tab = st.tabs(["🃏 La meva mà", "📊 Rangs"])
+    with hand_tab:
+        _spin_hand_tab(stack, small_blind, big_blind)
+    with ranges_tab:
+        _spin_ranges_tab(stack)
 
 
 def page_outs() -> None:

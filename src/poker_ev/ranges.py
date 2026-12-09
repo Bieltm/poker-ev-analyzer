@@ -14,9 +14,10 @@ Everything is normalised to the canonical form with the highest rank first, so
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from itertools import combinations
 
-from .cards import FULL_DECK, RANKS, SUITS, parse_card
+from .cards import FULL_DECK, RANKS, SUITS, format_card, parse_card
 
 RANKS_DESC = RANKS[::-1]
 _TOKEN_SPLIT = re.compile(r"[,\s]+")
@@ -156,6 +157,27 @@ def range_classes(text: str) -> set[str]:
         if token:
             classes.update(_classes_for_token(token))
     return classes
+
+
+def hand_class(cards: Sequence[int]) -> str:
+    """Canonical hand class for two cards, e.g. ``"AA"``, ``"AKs"`` or ``"AKo"``."""
+    hole = list(cards)
+    if len(hole) != 2:
+        raise ValueError(f"hand_class expects two cards, got {len(hole)}")
+    if len(set(hole)) != 2:
+        raise ValueError("hand_class: duplicate cards are not allowed")
+
+    first, second = (format_card(card) for card in hole)
+    high_rank, high_suit = first[0].upper(), first[1].lower()
+    low_rank, low_suit = second[0].upper(), second[1].lower()
+
+    if high_rank == low_rank:
+        return high_rank + high_rank
+    if RANKS.index(high_rank) < RANKS.index(low_rank):
+        high_rank, low_rank = low_rank, high_rank
+        high_suit, low_suit = low_suit, high_suit
+    kind = "s" if high_suit == low_suit else "o"
+    return high_rank + low_rank + kind
 
 
 def all_classes() -> list[str]:

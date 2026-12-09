@@ -8,6 +8,7 @@ from poker_ev.ranges import (
     all_combos,
     combos_for_class,
     count_combos,
+    hand_class,
     parse_range,
     range_classes,
     range_grid,
@@ -104,3 +105,17 @@ def test_empty_after_blockers_raises() -> None:
     dead = parse_cards("AsAhAdAc")
     with pytest.raises(ValueError):
         parse_range("AA", dead)
+
+
+def test_hand_class_normalises_two_cards() -> None:
+    assert hand_class(parse_cards("As Ah")) == "AA"
+    assert hand_class(parse_cards("Ah Kh")) == "AKs"
+    assert hand_class(parse_cards("Kh As")) == "AKo"
+    assert hand_class(parse_cards("2c 7d")) == "72o"
+
+
+def test_hand_class_rejects_bad_input() -> None:
+    with pytest.raises(ValueError):
+        hand_class(parse_cards("As"))
+    with pytest.raises(ValueError):
+        hand_class(parse_cards("As As"))

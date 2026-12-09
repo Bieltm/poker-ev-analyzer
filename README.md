@@ -34,7 +34,7 @@ src/poker_ev/
   decisions.py         # pot odds, EV, MDF, fold equity, SPR
   raise_analysis.py    # EV de pujar contra el rang de call real
   preflop.py           # rangs preflop per posició (6-max)
-  spin.py              # rangs 3-handed i pressió de ceges (Spin & Go)
+  spin.py              # rangs 3-handed, push/fold i consell de mà (Spin & Go)
   scenarios.py         # desar/carregar escenaris en JSON
   ranges.py            # notació de rangs i graella 13x13
   advisor.py           # recomanació explicada
