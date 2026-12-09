@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 from .advisor import Decision, analyze
 from .cards import (
@@ -64,18 +64,28 @@ from .spin import (
     SPIN_BIG_BLIND,
     SPIN_PLAYERS,
     SPIN_POSITIONS,
+    SPIN_PUSH_THRESHOLD_BB,
+    SPIN_SHORT_STACK_BB,
     SPIN_SITUATIONS,
     SPIN_SMALL_BLIND,
     SPIN_STACK,
     BlindLevel,
     BlindPressure,
+    SpinAdvice,
+    SpinCallMath,
     SpinChart,
     blind_levels,
     blind_pressure,
     open_width_gap,
+    spin_call_jam_range,
+    spin_call_math,
     spin_chart,
+    spin_deep_jam_range,
+    spin_jam_range,
     spin_open_range,
     spin_openers_for,
+    spin_push_range,
+    spin_recommendation,
     spin_situations_for,
     spin_vs_open_range,
 )
@@ -88,6 +98,8 @@ __all__ = [
     "SPIN_BIG_BLIND",
     "SPIN_PLAYERS",
     "SPIN_POSITIONS",
+    "SPIN_PUSH_THRESHOLD_BB",
+    "SPIN_SHORT_STACK_BB",
     "SPIN_SITUATIONS",
     "SPIN_SMALL_BLIND",
     "SPIN_STACK",
@@ -100,6 +112,8 @@ __all__ = [
     "PreflopChart",
     "RaiseAnalysis",
     "Scenario",
+    "SpinAdvice",
+    "SpinCallMath",
     "SpinChart",
     "alpha",
     "all_classes",
@@ -140,8 +154,14 @@ __all__ = [
     "save_scenario",
     "situations_for",
     "spin_chart",
+    "spin_call_jam_range",
+    "spin_call_math",
+    "spin_deep_jam_range",
+    "spin_jam_range",
     "spin_open_range",
     "spin_openers_for",
+    "spin_push_range",
+    "spin_recommendation",
     "spin_situations_for",
     "spin_vs_open_range",
     "spr",

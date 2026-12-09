@@ -25,6 +25,7 @@ import pandas as pd  # noqa: E402,F401
 import plotly.graph_objects as go  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from poker_ev import __version__ as POKER_EV_VERSION  # noqa: E402
 from poker_ev.advisor import Decision, analyze  # noqa: E402
 from poker_ev.cards import format_card, parse_cards  # noqa: E402
 from poker_ev.equity import (  # noqa: E402
@@ -1528,7 +1529,8 @@ def main() -> None:
         )
         st.divider()
         st.caption(
-            "Versió 0.4.0 · dades 100% locals, no s'envia res a cap servidor."
+            f"Versió {POKER_EV_VERSION} · dades 100% locals, no s'envia res a "
+            "cap servidor."
         )
 
     tab_decision, tab_preflop, tab_spin, tab_equity, tab_ranges, tab_outs = (

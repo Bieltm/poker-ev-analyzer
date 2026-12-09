@@ -234,3 +234,17 @@ def test_invalid_recommendations_raise() -> None:
         spin_recommendation(parse_cards("As Ah"), "BB", "facing_jam", opener="BTN")
     with pytest.raises(ValueError):
         spin_recommendation(parse_cards("As Ah"), "BB", "unknown")
+
+
+def test_package_exposes_the_spin_advice_helpers() -> None:
+    import poker_ev
+
+    for name in (
+        "SpinAdvice",
+        "SpinCallMath",
+        "spin_call_math",
+        "spin_recommendation",
+        "spin_push_range",
+    ):
+        assert name in poker_ev.__all__
+        assert hasattr(poker_ev, name)
