@@ -203,9 +203,10 @@ def card_input(label: str, key: str, default_rank: str, default_suit: str) -> st
 
 def cards_html(cards: str) -> str:
     """Render cards as styled chips (HTML)."""
+    compact = "".join(ch for ch in cards if not ch.isspace() and ch != ",")
     parts: list[str] = []
-    for index in range(0, len(cards), 2):
-        card = cards[index : index + 2]
+    for index in range(0, len(compact), 2):
+        card = compact[index : index + 2]
         if len(card) < 2:
             continue
         rank, suit = card[0].upper(), card[1].lower()
@@ -372,8 +373,14 @@ def card_picker(
 
     buffer = list(st.session_state[buffer_key])
     for suit in SUIT_ORDER:
-        columns = st.columns(13)
-        for column, rank in zip(columns, RANK_OPTIONS):
+        label_col, *card_cols = st.columns([0.4] + [1] * 13)
+        color = "#dc2626" if SUITS[suit] in ("h", "d") else "#0f172a"
+        label_col.markdown(
+            f'<div style="color:{color};font-size:1.25rem;font-weight:700;'
+            f'line-height:2.4rem;text-align:center;">{suit}</div>',
+            unsafe_allow_html=True,
+        )
+        for column, rank in zip(card_cols, RANK_OPTIONS):
             card_text = rank + SUITS[suit]
             card = parse_card(card_text)
             is_blocked = card in blocked

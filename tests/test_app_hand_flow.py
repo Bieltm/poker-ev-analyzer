@@ -63,6 +63,13 @@ def test_spin_hand_picker_uses_fast_grid() -> None:
     at.run()
     assert not at.exception
     assert at.session_state["spin_hand_cards_text"] == "As Ks"
+    spin_chip = next(
+        block.value
+        for block in at.markdown
+        if "poker-card" in block.value and "A♠" in block.value
+    )
+    assert "K♠" in spin_chip
+    assert "?" not in spin_chip
 
     at.button(key="spin_hand_cards_clear").click()
     at.run()
