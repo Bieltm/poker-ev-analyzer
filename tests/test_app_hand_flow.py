@@ -70,6 +70,14 @@ def test_spin_hand_picker_uses_fast_grid() -> None:
     )
     assert "K♠" in spin_chip
     assert "?" not in spin_chip
+    assert "background:#f8fafc" in spin_chip
+
+    markers = "".join(
+        block.value
+        for block in at.markdown
+        if "border-radius:0.35rem" in block.value
+    )
+    assert all(suit in markers for suit in ("♠", "♥", "♦", "♣"))
 
     at.button(key="spin_hand_cards_clear").click()
     at.run()

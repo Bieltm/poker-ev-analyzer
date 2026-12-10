@@ -113,6 +113,8 @@ SUITS = {"♠": "s", "♥": "h", "♦": "d", "♣": "c"}
 SUIT_SYMBOL = {value: key for key, value in SUITS.items()}
 SUIT_ORDER = list(SUITS)
 RANK_OPTIONS = list("AKQJT98765432")
+# Forces the text glyph instead of an emoji, so the chosen colour is respected.
+TEXT_PRESENTATION = "\ufe0e"
 
 PRESETS: dict[str, str | None] = {
     "Aleatori (qualsevol mà)": "",
@@ -202,7 +204,11 @@ def card_input(label: str, key: str, default_rank: str, default_suit: str) -> st
 
 
 def cards_html(cards: str) -> str:
-    """Render cards as styled chips (HTML)."""
+    """Render cards as styled chips (HTML) that work in light and dark themes.
+
+    The styles are inline so the chips do not depend on the global ``<style>``
+    block, which browsers may ignore in some Streamlit themes.
+    """
     compact = "".join(ch for ch in cards if not ch.isspace() and ch != ",")
     parts: list[str] = []
     for index in range(0, len(compact), 2):
@@ -210,9 +216,17 @@ def cards_html(cards: str) -> str:
         if len(card) < 2:
             continue
         rank, suit = card[0].upper(), card[1].lower()
-        color = "red" if suit in ("h", "d") else "black"
+        color = "#dc2626" if suit in ("h", "d") else "#0f172a"
         symbol = SUIT_SYMBOL.get(suit, "?")
-        parts.append(f'<span class="poker-card {color}">{rank}{symbol}</span>')
+        parts.append(
+            '<span class="poker-card" style="display:inline-block;'
+            "min-width:3.1rem;text-align:center;"
+            "font-family:'Segoe UI',system-ui,sans-serif;font-size:1.6rem;"
+            "font-weight:700;background:#f8fafc;border:1px solid #cbd5e1;"
+            "border-radius:0.55rem;padding:0.25rem 0.45rem;margin-right:0.4rem;"
+            "box-shadow:0 1px 2px rgba(15,23,42,0.25);"
+            f'color:{color};">{rank}{symbol}{TEXT_PRESENTATION}</span>'
+        )
     return "".join(parts) or '<span class="small-muted">cap carta</span>'
 
 
@@ -373,11 +387,13 @@ def card_picker(
 
     buffer = list(st.session_state[buffer_key])
     for suit in SUIT_ORDER:
-        label_col, *card_cols = st.columns([0.4] + [1] * 13)
+        label_col, *card_cols = st.columns([0.55] + [1] * 13)
         color = "#dc2626" if SUITS[suit] in ("h", "d") else "#0f172a"
         label_col.markdown(
-            f'<div style="color:{color};font-size:1.25rem;font-weight:700;'
-            f'line-height:2.4rem;text-align:center;">{suit}</div>',
+            '<div style="width:1.9rem;height:1.9rem;line-height:1.9rem;'
+            "margin-top:0.3rem;text-align:center;font-size:1.05rem;"
+            "font-weight:700;background:#f8fafc;border:1px solid #cbd5e1;"
+            f'border-radius:0.35rem;color:{color};">{suit}{TEXT_PRESENTATION}</div>',
             unsafe_allow_html=True,
         )
         for column, rank in zip(card_cols, RANK_OPTIONS):
