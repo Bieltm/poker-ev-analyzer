@@ -294,6 +294,38 @@ def _card_text_callback(
     st.session_state.pop(f"{key}_error", None)
 
 
+def _toggle_card(
+    key: str, card: int, max_cards: int, disabled: tuple[int, ...]
+) -> None:
+    """Add one card from the grid before the script runs again."""
+    buffer_key = f"{key}_buffer"
+    text_key = f"{key}_text"
+    buffer = list(st.session_state.get(buffer_key, []))
+    if card in disabled or card in buffer or len(buffer) >= max_cards:
+        return
+    buffer.append(card)
+    st.session_state[buffer_key] = buffer
+    st.session_state[text_key] = format_cards(buffer)
+    st.session_state.pop(f"{key}_error", None)
+
+
+def _undo_card(key: str) -> None:
+    """Remove the last picked card before the script runs again."""
+    buffer_key = f"{key}_buffer"
+    text_key = f"{key}_text"
+    buffer = list(st.session_state.get(buffer_key, []))[:-1]
+    st.session_state[buffer_key] = buffer
+    st.session_state[text_key] = format_cards(buffer)
+    st.session_state.pop(f"{key}_error", None)
+
+
+def _clear_cards(key: str) -> None:
+    """Reset the picker before the script runs again."""
+    st.session_state[f"{key}_buffer"] = []
+    st.session_state[f"{key}_text"] = ""
+    st.session_state.pop(f"{key}_error", None)
+
+
 def _clear_picker(key: str) -> None:
     for suffix in ("_buffer", "_text", "_error"):
         st.session_state.pop(f"{key}{suffix}", None)
@@ -316,13 +348,11 @@ def card_picker(
     blocked = set(disabled)
     if buffer_key not in st.session_state:
         st.session_state[buffer_key] = []
-    buffer = [
-        card
-        for card in st.session_state[buffer_key]
-        if card not in blocked
-    ][:max_cards]
+    original = list(st.session_state[buffer_key])
+    buffer = [card for card in original if card not in blocked][:max_cards]
     st.session_state[buffer_key] = buffer
-    if text_key not in st.session_state:
+    # The text field may only be written before it is instantiated.
+    if buffer != original or text_key not in st.session_state:
         st.session_state[text_key] = format_cards(buffer)
 
     st.text_input(
@@ -348,31 +378,30 @@ def card_picker(
             card = parse_card(card_text)
             is_blocked = card in blocked
             is_full = len(buffer) >= max_cards
-            if column.button(
+            column.button(
                 f"{rank}{suit}",
                 key=f"{key}_pick_{card_text}",
                 disabled=is_blocked or is_full,
-            ):
-                st.session_state[buffer_key] = buffer + [card]
-                st.session_state[text_key] = format_cards(
-                    st.session_state[buffer_key]
-                )
-                st.rerun()
+                on_click=_toggle_card,
+                args=(key, card, max_cards, tuple(sorted(blocked))),
+            )
 
     buffer = list(st.session_state[buffer_key])
     undo_col, clear_col = st.columns(2)
-    if undo_col.button(
-        "Desfer última", key=f"{key}_undo", disabled=not buffer
-    ):
-        st.session_state[buffer_key] = buffer[:-1]
-        st.session_state[text_key] = format_cards(
-            st.session_state[buffer_key]
-        )
-        st.rerun()
-    if clear_col.button("Netejar", key=f"{key}_clear", disabled=not buffer):
-        st.session_state[buffer_key] = []
-        st.session_state[text_key] = ""
-        st.rerun()
+    undo_col.button(
+        "Desfer última",
+        key=f"{key}_undo",
+        disabled=not buffer,
+        on_click=_undo_card,
+        args=(key,),
+    )
+    clear_col.button(
+        "Netejar",
+        key=f"{key}_clear",
+        disabled=not buffer,
+        on_click=_clear_cards,
+        args=(key,),
+    )
     return list(st.session_state[buffer_key])
 
 
@@ -1658,7 +1687,8 @@ def page_spin() -> None:
 def _start_hand_session(session: HandSession) -> None:
     """Store a new hand and restart the app so every widget picks it up."""
     st.session_state["hand_session"] = session
-    st.session_state["hand_range_edit"] = session.villain_range_text
+    # Defer the widget value: the text input may already be instantiated.
+    st.session_state["hand_range_pending"] = session.villain_range_text
     st.session_state["hand_started_message"] = (
         "Mà creada. Ara pots seguir-la carrer a carrer."
     )
@@ -1898,6 +1928,11 @@ def _hand_config(session: HandSession) -> None:
             f"posició {session.position} · cegues "
             f"{session.small_blind:g}/{session.big_blind:g}."
         )
+        pending = st.session_state.pop("hand_range_pending", None)
+        if pending is not None:
+            st.session_state["hand_range_edit"] = pending
+        elif "hand_range_edit" not in st.session_state:
+            st.session_state["hand_range_edit"] = session.villain_range_text
         new_range = st.text_input(
             "Rang del rival",
             key="hand_range_edit",
@@ -2267,6 +2302,7 @@ def page_hand() -> None:
     if new_col.button("Nova mà", key="hand_new"):
         st.session_state.pop("hand_session", None)
         st.session_state.pop("hand_range_edit", None)
+        st.session_state.pop("hand_range_pending", None)
         _clear_picker("hand_board")
         st.rerun()
 

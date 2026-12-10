@@ -1,0 +1,58 @@
+﻿from __future__ import annotations
+
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+from poker_ev.cards import parse_cards
+from poker_ev.hand_flow import HandSession
+
+APP = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
+
+
+def _session(*, board: str = "", to_call: float = 0.0) -> HandSession:
+    kwargs = {
+        "hero": tuple(parse_cards("AsKs")),
+        "villain_range_text": "QQ+,AK",
+        "mode": "spin",
+        "position": "BTN",
+        "small_blind": 10.0,
+        "big_blind": 20.0,
+        "hero_stack": 500.0,
+        "villain_stack": 500.0,
+    }
+    if board:
+        kwargs["board"] = tuple(parse_cards(board))
+        kwargs["starting_pot"] = 100.0
+        kwargs["starting_to_call"] = to_call
+    return HandSession(**kwargs)
+
+
+def test_pending_range_is_applied_before_widget_instantiation() -> None:
+    at = AppTest.from_file(str(APP), default_timeout=120)
+    at.session_state["hand_session"] = _session()
+    at.session_state["hand_range_pending"] = "22+,A2s+"
+    at.run()
+
+    assert not at.exception
+    assert at.session_state["hand_range_edit"] == "22+,A2s+"
+    assert "hand_range_pending" not in at.session_state
+
+
+def test_card_grid_click_updates_picker_without_widget_error() -> None:
+    session = _session()
+    session.hero_bet(60.0)
+    session.villain_respond_call()
+
+    at = AppTest.from_file(str(APP), default_timeout=120)
+    at.session_state["hand_session"] = session
+    at.run()
+    assert not at.exception
+    assert at.session_state["hand_session"].phase == "deal"
+
+    at.button(key="hand_board_pick_Qh").click()
+    at.run()
+
+    assert not at.exception
+    assert parse_cards("Qh")[0] in at.session_state["hand_board_buffer"]
+    assert at.session_state["hand_board_text"] == "Qh"
