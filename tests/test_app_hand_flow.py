@@ -56,3 +56,20 @@ def test_card_grid_click_updates_picker_without_widget_error() -> None:
     assert not at.exception
     assert parse_cards("Qh")[0] in at.session_state["hand_board_buffer"]
     assert at.session_state["hand_board_text"] == "Qh"
+
+
+def test_spin_hand_picker_uses_fast_grid() -> None:
+    at = AppTest.from_file(str(APP), default_timeout=180)
+    at.run()
+    assert not at.exception
+    assert at.session_state["spin_hand_cards_text"] == "As Ks"
+
+    at.button(key="spin_hand_cards_clear").click()
+    at.run()
+    assert not at.exception
+    assert at.session_state["spin_hand_cards_buffer"] == []
+
+    at.button(key="spin_hand_cards_pick_Qh").click()
+    at.run()
+    assert not at.exception
+    assert at.session_state["spin_hand_cards_text"] == "Qh"

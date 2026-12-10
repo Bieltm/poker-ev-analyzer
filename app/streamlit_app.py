@@ -1467,12 +1467,20 @@ def _spin_hand_tab(
         "facing_jam": "Algú ha fet all-in",
     }
 
-    left, right = st.columns([1, 1.4])
+    left, right = st.columns([1.45, 1])
     with left:
-        st.markdown("**Les teves cartes**")
-        card_one = card_input("Carta 1", "spin_hand_c1", "A", "♠")
-        card_two = card_input("Carta 2", "spin_hand_c2", "K", "♠")
-        st.markdown(cards_html(card_one + card_two), unsafe_allow_html=True)
+        if "spin_hand_cards_buffer" not in st.session_state:
+            st.session_state["spin_hand_cards_buffer"] = [
+                parse_card("As"),
+                parse_card("Ks"),
+            ]
+        picked_cards = card_picker(
+            "spin_hand_cards", 2, label="Les teves cartes"
+        )
+        if picked_cards:
+            st.markdown(
+                cards_html(format_cards(picked_cards)), unsafe_allow_html=True
+            )
 
     with right:
         position = st.selectbox(
@@ -1518,11 +1526,9 @@ def _spin_hand_tab(
                 position, scenario, small_blind, big_blind, stack
             )
 
-    hero_cards = safe_cards(card_one + card_two, "Les teves cartes")
-    if hero_cards is None:
-        return
+    hero_cards = list(picked_cards)
     if len(hero_cards) != 2:
-        st.error("Cal triar exactament dues cartes.")
+        st.info("Tria les teves dues cartes per veure el consell.")
         return
     if not check_unique(hero_cards):
         return
@@ -1530,7 +1536,7 @@ def _spin_hand_tab(
     try:
         with st.spinner("Calculant equity i consell..."):
             advice = compute_spin_advice(
-                card_one + card_two,
+                format_cards(hero_cards),
                 position,
                 scenario,
                 opener,
@@ -1552,7 +1558,9 @@ def _spin_hand_tab(
             f"{advice.action}</span>",
             unsafe_allow_html=True,
         )
-        st.markdown(cards_html(card_one + card_two), unsafe_allow_html=True)
+        st.markdown(
+            cards_html(format_cards(hero_cards)), unsafe_allow_html=True
+        )
         st.caption(
             f"Mà: **{advice.hand}** · {advice.stack_big_blinds:.1f} bb · "
             f"{SPIN_POSITION_NAMES[advice.position]}"
@@ -2417,18 +2425,18 @@ def main() -> None:
 
     (
         tab_decision,
-        tab_hand,
         tab_preflop,
         tab_spin,
+        tab_hand,
         tab_equity,
         tab_ranges,
         tab_outs,
     ) = st.tabs(
         [
             "🎯 Decisió",
-            "🎬 Mà",
             "📋 Preflop",
             "🎰 Spin & Go",
+            "🎬 Mà",
             "🧮 Equity",
             "🗺️ Rangs",
             "🃏 Outs",
@@ -2436,12 +2444,12 @@ def main() -> None:
     )
     with tab_decision:
         page_decision()
-    with tab_hand:
-        page_hand()
     with tab_preflop:
         page_preflop()
     with tab_spin:
         page_spin()
+    with tab_hand:
+        page_hand()
     with tab_equity:
         page_equity()
     with tab_ranges:

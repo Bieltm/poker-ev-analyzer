@@ -55,6 +55,10 @@ def main() -> int:
         print("The hand-following tab did not render.", file=sys.stderr)
         return 1
 
+    if "spin_hand_cards_text" not in text_inputs:
+        print("The Spin & Go hand picker did not render.", file=sys.stderr)
+        return 1
+
     print(
         f"OK: {len(test.tabs)} tabs, {len(test.metric)} metrics, "
         f"{len(selectboxes)} selectboxes, {len(buttons)} buttons, "
