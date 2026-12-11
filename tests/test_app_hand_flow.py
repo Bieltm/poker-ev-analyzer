@@ -58,6 +58,29 @@ def test_card_grid_click_updates_picker_without_widget_error() -> None:
     assert at.session_state["hand_board_text"] == "Qh"
 
 
+def test_flop_advice_is_shown_after_villain_action() -> None:
+    session = _session(board="Qh7h2c")
+    at = AppTest.from_file(str(APP), default_timeout=180)
+    at.session_state["hand_session"] = session
+    at.run()
+    assert not at.exception
+    assert at.session_state["hand_session"].phase == "villain"
+
+    at.button(key="hand_villain_apply").click()
+    at.run()
+
+    assert not at.exception
+    assert at.session_state["hand_session"].phase == "hero"
+    banners = [block.value for block in at.success]
+    assert any("Acció recomanada" in value for value in banners)
+    ev_tables = [
+        table
+        for table in at.dataframe
+        if "Recomanada" in list(table.value.columns)
+    ]
+    assert ev_tables
+
+
 def test_spin_hand_picker_uses_fast_grid() -> None:
     at = AppTest.from_file(str(APP), default_timeout=180)
     at.run()
@@ -75,9 +98,15 @@ def test_spin_hand_picker_uses_fast_grid() -> None:
     markers = "".join(
         block.value
         for block in at.markdown
-        if "border-radius:0.35rem" in block.value
+        if 'class="card-suit-box"' in block.value
     )
     assert all(suit in markers for suit in ("♠", "♥", "♦", "♣"))
+    grid_css = "".join(
+        block.value
+        for block in at.markdown
+        if "grid-template-columns: 2.25rem" in block.value
+    )
+    assert grid_css
 
     at.button(key="spin_hand_cards_clear").click()
     at.run()

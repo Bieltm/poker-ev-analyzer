@@ -386,28 +386,67 @@ def card_picker(
         st.error(f"{label}: {error}")
 
     buffer = list(st.session_state[buffer_key])
+    row_keys = [f"cardrow_{key}_{code}" for code in SUITS.values()]
+    scope = ":is(" + ", ".join(f".st-key-{row}" for row in row_keys) + ")"
+    st.markdown(
+        f"""<style>
+{scope} {{
+    display: grid !important;
+    grid-template-columns: 2.25rem repeat(13, minmax(0, 1fr));
+    gap: clamp(0.125rem, 0.35vw, 0.25rem) !important;
+    align-items: center;
+}}
+{scope} > div {{min-width: 0; margin: 0;}}
+{scope} [data-testid="stButton"],
+{scope} [data-testid="stButton"] > div {{width: 100%; min-width: 0;}}
+{scope} button {{
+    width: 100%;
+    min-width: 0;
+    padding: 0.25rem 0;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: visible;
+    font-size: clamp(0.7rem, 1.6vw, 1rem);
+}}
+{scope} button p,
+{scope} button [data-testid="stMarkdownContainer"] {{
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+}}
+{scope} .card-suit-box {{
+    width: 100%;
+    height: 1.9rem;
+    line-height: 1.9rem;
+    text-align: center;
+    box-sizing: border-box;
+    border-radius: 0.35rem;
+    font-weight: 700;
+    font-size: clamp(0.7rem, 1.2vw, 1.05rem);
+}}
+</style>""",
+        unsafe_allow_html=True,
+    )
     for suit in SUIT_ORDER:
-        label_col, *card_cols = st.columns([0.55] + [1] * 13)
-        color = "#dc2626" if SUITS[suit] in ("h", "d") else "#0f172a"
-        label_col.markdown(
-            '<div style="width:1.9rem;height:1.9rem;line-height:1.9rem;'
-            "margin-top:0.3rem;text-align:center;font-size:1.05rem;"
-            "font-weight:700;background:#f8fafc;border:1px solid #cbd5e1;"
-            f'border-radius:0.35rem;color:{color};">{suit}{TEXT_PRESENTATION}</div>',
-            unsafe_allow_html=True,
-        )
-        for column, rank in zip(card_cols, RANK_OPTIONS):
-            card_text = rank + SUITS[suit]
-            card = parse_card(card_text)
-            is_blocked = card in blocked
-            is_full = len(buffer) >= max_cards
-            column.button(
-                f"{rank}{suit}",
-                key=f"{key}_pick_{card_text}",
-                disabled=is_blocked or is_full,
-                on_click=_toggle_card,
-                args=(key, card, max_cards, tuple(sorted(blocked))),
+        code = SUITS[suit]
+        color = "#dc2626" if code in ("h", "d") else "#0f172a"
+        with st.container(key=f"cardrow_{key}_{code}"):
+            st.markdown(
+                '<div class="card-suit-box" style="background:#f8fafc;'
+                f'border:1px solid #cbd5e1;color:{color};">'
+                f"{suit}{TEXT_PRESENTATION}</div>",
+                unsafe_allow_html=True,
             )
+            for rank in RANK_OPTIONS:
+                card_text = rank + code
+                card = parse_card(card_text)
+                st.button(
+                    rank,
+                    key=f"{key}_pick_{card_text}",
+                    disabled=card in blocked or len(buffer) >= max_cards,
+                    on_click=_toggle_card,
+                    args=(key, card, max_cards, tuple(sorted(blocked))),
+                )
 
     buffer = list(st.session_state[buffer_key])
     undo_col, clear_col = st.columns(2)
@@ -2048,6 +2087,26 @@ def _hand_hero_turn(session: HandSession) -> None:
         st.error(f"No s'ha pogut calcular el consell: {error}")
         return
 
+    action_labels = {
+        "FOLD": "Retira't",
+        "CALL": "Iguala",
+        "CHECK": "Passa",
+        "BET": "Aposta",
+        "RAISE": "Puja",
+    }
+    recommended = action_labels.get(decision.action, decision.action)
+    if decision.to_call > 0:
+        detail = (
+            f"equity {decision.equity:.1%} vs "
+            f"{decision.required_equity:.1%} requerida"
+        )
+    else:
+        detail = f"equity {decision.equity:.1%}"
+    st.success(
+        f"**Acció recomanada: {decision.action} ({recommended})** · "
+        f"{detail} · confiança {decision.confidence}"
+    )
+
     st.divider()
     result_left, result_right = st.columns([1, 1.2])
     with result_left:
@@ -2120,6 +2179,56 @@ def _hand_hero_turn(session: HandSession) -> None:
             )
             for reason in spin_advice.reasons[:3]:
                 st.caption(f"• {reason}")
+
+    ev_rows: list[dict[str, str]] = []
+    if decision.to_call > 0:
+        ev_rows.append(
+            {
+                "Acció": "Fold",
+                "EV (fitxes)": f"{decision.ev_fold:+.2f}",
+                "Recomanada": "✔" if decision.action == "FOLD" else "",
+            }
+        )
+        ev_rows.append(
+            {
+                "Acció": f"Call {decision.to_call:g}",
+                "EV (fitxes)": f"{decision.ev_call:+.2f}",
+                "Recomanada": "✔" if decision.action == "CALL" else "",
+            }
+        )
+        if decision.ev_raise is not None:
+            raise_to = decision.raise_to or (
+                session.hero_commitment + 3 * decision.to_call
+            )
+            ev_rows.append(
+                {
+                    "Acció": f"Raise a {raise_to:g}",
+                    "EV (fitxes)": f"{decision.ev_raise:+.2f}",
+                    "Recomanada": "✔" if decision.action == "RAISE" else "",
+                }
+            )
+    else:
+        ev_rows.append(
+            {
+                "Acció": "Check",
+                "EV (fitxes)": f"{decision.ev_call:+.2f}",
+                "Recomanada": "✔" if decision.action == "CHECK" else "",
+            }
+        )
+        if decision.ev_raise is not None:
+            bet_size = decision.bet_size or 0.0
+            ev_rows.append(
+                {
+                    "Acció": f"Bet {bet_size:g}",
+                    "EV (fitxes)": f"{decision.ev_raise:+.2f}",
+                    "Recomanada": "✔" if decision.action == "BET" else "",
+                }
+            )
+    st.markdown(
+        "**Comparativa d'EV per acció** · la millor opció segons el càlcul "
+        "estadístic (equity contra el rang del rival, fold equity i pot odds):"
+    )
+    st.dataframe(ev_rows, hide_index=True, width="stretch")
 
     st.markdown("**La teva acció**")
     if session.to_call > 0:
